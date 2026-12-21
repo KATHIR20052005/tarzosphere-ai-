@@ -102,14 +102,20 @@ Example:
 
 ```env
 GEMINI_API_KEY=your_api_key
-RAZORPAY_KEY_ID=your_key_id
-RAZORPAY_KEY_SECRET=your_secret
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+RAZORPAY_WEBHOOK_SECRET=
 DB_URL=your_database_url
 DB_USERNAME=your_username
 DB_PASSWORD=your_password
 ```
 
 Never commit real credentials to GitHub.
+
+Set the Razorpay variables only in the payment backend’s runtime environment. Do not
+prefix the secret or webhook secret with `VITE_`. Checkout already receives the
+public key ID from the payment API; it does not require a build-time key.
+The static Netlify deploy does not run the Express payment API in `server.ts`.
 
 ## 🔄 Project Updates
 
