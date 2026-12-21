@@ -93,11 +93,15 @@ async function parsePaymentResponse(response) {
 
   if (!response.ok || !isJson) {
     const fallbackMessage = !isJson
-      ? 'Payment service endpoint did not return JSON. Verify Netlify Functions deployment.'
+      ? isLikelyNetlifyHost()
+        ? 'Payment service endpoint did not return JSON. Verify Netlify Functions deployment.'
+        : 'Payment service returned an unexpected response. Please try again or use Cash on Delivery.'
       : `Payment request failed (${response.status}).`;
     const err = new Error(data?.error || fallbackMessage);
     err.status = !isJson && response.ok ? 502 : response.status;
+    err.code = data?.code || '';
     err.isNonJson = !isJson;
+    err.isStockError = Boolean(data?.isStockError);
     err.payload = data || {};
     throw err;
   }
@@ -105,7 +109,8 @@ async function parsePaymentResponse(response) {
 }
 
 async function fetchPaymentEndpoint(endpointPair, init = {}) {
-  const order = isLikelyNetlifyHost()
+  const onNetlify = isLikelyNetlifyHost();
+  const order = onNetlify
     ? [endpointPair.netlify, endpointPair.api]
     : [endpointPair.api, endpointPair.netlify];
 
@@ -115,30 +120,46 @@ async function fetchPaymentEndpoint(endpointPair, init = {}) {
   };
 
   let lastError;
-  for (const url of order) {
+  for (let i = 0; i < order.length; i += 1) {
+    const url = order[i];
+    const hasAlternate = i < order.length - 1;
     try {
       const response = await fetch(url, {
         ...init,
         headers,
-        signal: init.signal || (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined),
+        signal:
+          init.signal ||
+          (typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+            ? AbortSignal.timeout(20000)
+            : undefined),
       });
       const contentType = (response.headers.get('content-type') || '').toLowerCase();
-      // If endpoint is missing or rewritten to index.html, try the alternate backend URL
+      const isJson = contentType.includes('application/json');
+      // Only fall back to the alternate endpoint when the primary route is missing (404/405)
+      // or rewritten to HTML on Netlify. Never mask a real 5xx API response on Express preview.
       if (
-        (response.status === 404 || response.status === 405 || !contentType.includes('application/json')) &&
-        url !== order[order.length - 1]
+        hasAlternate &&
+        (response.status === 404 ||
+          response.status === 405 ||
+          (onNetlify && !isJson))
       ) {
         continue;
       }
       return await parsePaymentResponse(response);
     } catch (err) {
+      if (err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+        lastError = new Error('Payment service timed out. Please try again.');
+        lastError.status = 504;
+        throw lastError;
+      }
       lastError = err;
-      if (err?.isNonJson && url !== order[order.length - 1]) {
+      if (
+        hasAlternate &&
+        (err?.status === 404 || err?.status === 405 || (onNetlify && err?.isNonJson))
+      ) {
         continue;
       }
-      if (err?.status && err.status !== 404 && err.status !== 405) {
-        throw err;
-      }
+      throw err;
     }
   }
   throw lastError || new Error('Payment service is temporarily unavailable.');
@@ -174,6 +195,7 @@ export async function createRazorpayOrder({
         id: Number(item.id),
         quantity: Math.max(1, Math.min(99, Math.round(Number(item.quantity) || 1))),
         ...(item.selectedColor ? { selectedColor: String(item.selectedColor).slice(0, 40) } : {}),
+        ...(item.selectedSize ? { selectedSize: String(item.selectedSize).slice(0, 24) } : {}),
       })),
     }),
   });
@@ -307,7 +329,9 @@ export async function openRazorpayCheckout({
 
   const resolvedKeyId = getPublicRazorpayKeyId(keyId);
   if (!resolvedKeyId) {
-    throw new Error('Public Razorpay Key ID is missing. Check server RAZORPAY_KEY_ID configuration.');
+    throw new Error(
+      'Public Razorpay Key ID is missing. Set VITE_RAZORPAY_KEY_ID in your deployment environment variables.'
+    );
   }
 
   return new Promise((resolve) => {
@@ -336,7 +360,7 @@ export async function openRazorpayCheckout({
         preferredMethod,
       },
       theme: {
-        color: '#0F172A',
+        color: '#2874F0',
       },
       config: buildRazorpayDisplayConfig(preferredMethod),
       retry: {

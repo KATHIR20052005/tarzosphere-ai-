@@ -88,6 +88,7 @@ export async function createOrder({
 
   const sanitizedItems = items.slice(0, 50).map((item) => {
     const cleanColor = clampString(item.selectedColor, 40);
+    const cleanSize = clampString(item.selectedSize, 24);
     return {
       id: Math.round(Number(item.id)),
       title: clampString(item.title, 250) || 'Product',
@@ -96,6 +97,7 @@ export async function createOrder({
       category: clampString(item.category, 80) || 'general',
       quantity: Math.max(1, Math.min(99, Math.round(Number(item.quantity) || 1))),
       ...(cleanColor ? { selectedColor: cleanColor } : {}),
+      ...(cleanSize ? { selectedSize: cleanSize } : {}),
     };
   });
 
@@ -239,6 +241,7 @@ export async function createPendingRazorpayOrder({
 
   const sanitizedItems = items.slice(0, 50).map((item) => {
     const cleanColor = clampString(item.selectedColor, 40);
+    const cleanSize = clampString(item.selectedSize, 24);
     return {
       id: Math.round(Number(item.id)),
       title: clampString(item.title, 250) || 'Product',
@@ -247,6 +250,7 @@ export async function createPendingRazorpayOrder({
       category: clampString(item.category, 80) || 'general',
       quantity: Math.max(1, Math.min(99, Math.round(Number(item.quantity) || 1))),
       ...(cleanColor ? { selectedColor: cleanColor } : {}),
+      ...(cleanSize ? { selectedSize: cleanSize } : {}),
     };
   });
 

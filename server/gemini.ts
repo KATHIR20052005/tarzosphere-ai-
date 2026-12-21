@@ -391,6 +391,80 @@ export async function runShoppingAssistant({
     return buildLocalChatFallback(analyzed, products, 'direct_catalog');
   }
 
+  // Instant grounded policy response for refund/return/delivery/tracking/payment/warranty questions
+  if (analyzed.supportIntent) {
+    const policyMap: Record<
+      NonNullable<AnalyzedQuery['supportIntent']>,
+      {
+        reply: string;
+        actionLinks: Array<{ label: string; to: string }>;
+        followUpSuggestions: string[];
+      }
+    > = {
+      refund_return: {
+        reply:
+          'To apply for a refund or return on TARZOSPHERE AI: (1) Open My Orders and note your order ID. (2) Visit Contact Support with your order ID and reason (damaged, wrong item, or return). Eligible orders qualify under our 30-day return window.',
+        actionLinks: [
+          { label: 'My Orders', to: '/orders' },
+          { label: 'Contact Support', to: '/contact' },
+        ],
+        followUpSuggestions: ['Track my order', 'What is the free delivery limit?', 'Payment methods available'],
+      },
+      delivery_shipping: {
+        reply:
+          'Standard delivery is FREE on all orders above ₹2,000. For orders below ₹2,000, a flat ₹30 delivery charge applies. Track live updates anytime from the Track Order page.',
+        actionLinks: [
+          { label: 'View Cart', to: '/cart' },
+          { label: 'Track Order', to: '/track-order' },
+        ],
+        followUpSuggestions: ['How to apply for refund', 'Payment methods available', 'I need mobile under 20000'],
+      },
+      order_tracking: {
+        reply:
+          'You can check live fulfillment status (Placed → Confirmed → Shipped → Delivered) anytime on the Track Order page or inside My Orders.',
+        actionLinks: [
+          { label: 'Track Order', to: '/track-order' },
+          { label: 'My Orders', to: '/orders' },
+        ],
+        followUpSuggestions: ['How to apply for refund', 'What is the free delivery limit?', 'Contact support'],
+      },
+      payment_info: {
+        reply:
+          'TARZOSPHERE AI supports UPI (GPay, PhonePe, Paytm), Credit & Debit Cards, Net Banking, and Wallets via secure Razorpay Checkout, plus Cash on Delivery (COD).',
+        actionLinks: [
+          { label: 'Go to Cart', to: '/cart' },
+          { label: 'Browse Products', to: '/products' },
+        ],
+        followUpSuggestions: ['What is the free delivery limit?', 'How to apply for refund', 'Track my order'],
+      },
+      warranty_support: {
+        reply:
+          'Every eligible order includes our 30-day return window, and product-specific warranty details appear on each product page. For help with an order or claim, contact support with your order ID.',
+        actionLinks: [
+          { label: 'Contact Support', to: '/contact' },
+          { label: 'My Orders', to: '/orders' },
+        ],
+        followUpSuggestions: ['How to apply for refund', 'Track my order', 'What is the free delivery limit?'],
+      },
+    };
+    const entry = policyMap[analyzed.supportIntent];
+    return {
+      reply: entry.reply,
+      originalQuery: analyzed.originalQuery,
+      correctedQuery: analyzed.originalQuery,
+      wasCorrected: false,
+      corrections: [],
+      matchType: 'exact' as const,
+      supportIntent: analyzed.supportIntent,
+      actionLinks: entry.actionLinks,
+      activeFilters: analyzed.activeFilters,
+      assistantMode: 'direct_catalog' as const,
+      recommendedProductIds: [],
+      recommendedProducts: [],
+      followUpSuggestions: entry.followUpSuggestions,
+    };
+  }
+
   // If query is genuinely absent from the entire live catalog, reply honestly & fast without risking hallucination
   if (analyzed.matchType === 'none') {
     return buildLocalChatFallback(analyzed, products, 'direct_catalog');

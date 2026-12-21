@@ -93,21 +93,26 @@ export default function SmartRecommendations({
         : 'Recommended for You');
 
   return (
-    <section className="section section-subtle">
+    <section className="section" style={{ paddingTop: '6px', paddingBottom: '6px' }}>
       <div className="container">
-        <div className="section-header">
-          <div>
-            <span className="section-kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-              <Sparkles size={13} aria-hidden="true" />
-              <span>{kicker}</span>
-            </span>
-            <h2 className="section-title">{resolvedTitle}</h2>
-            {mode === 'personalized' && reason && (
-              <p className="section-subtitle">{reason}</p>
-            )}
+        <div className="shelf-card">
+          <div className="shelf-header">
+            <div className="shelf-header-left">
+              <span
+                className="shelf-kicker"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              >
+                <Sparkles size={12} aria-hidden="true" />
+                <span>{kicker}</span>
+              </span>
+              <h2 className="shelf-title">{resolvedTitle}</h2>
+              {mode === 'personalized' && reason && (
+                <p className="shelf-subtitle">{reason}</p>
+              )}
+            </div>
           </div>
+          <ProductGrid products={items} />
         </div>
-        <ProductGrid products={items} />
       </div>
     </section>
   );

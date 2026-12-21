@@ -12,7 +12,11 @@ import {
 } from 'lucide-react';
 import { sendAiChatMessage } from '../services/aiService';
 import { fetchCustomProducts } from '../services/catalogDbService';
-import { formatInr, getProductVariantMedia } from '../services/productService';
+import {
+  formatInr,
+  getProductVariantMedia,
+  getProductSizes,
+} from '../services/productService';
 import { useCart } from '../context/CartContext';
 import ProductImage from './ProductImage';
 
@@ -37,6 +41,8 @@ export default function AiChatWidget() {
   const [messages, setMessages] = useState([INITIAL_MESSAGE]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [selectedCardSizes, setSelectedCardSizes] = useState({});
+  const [sizePromptIds, setSizePromptIds] = useState({});
   const bottomRef = useRef(null);
 
   useEffect(() => {
@@ -94,6 +100,7 @@ export default function AiChatWidget() {
           recommendedProducts: Array.isArray(result.recommendedProducts)
             ? result.recommendedProducts
             : [],
+          actionLinks: Array.isArray(result.actionLinks) ? result.actionLinks : [],
           followUpSuggestions: Array.isArray(result.followUpSuggestions)
             ? result.followUpSuggestions
             : [],
@@ -128,7 +135,14 @@ export default function AiChatWidget() {
     setMessages([INITIAL_MESSAGE]);
   };
 
-  const handleAddToCart = (product) => {
+  const handleAddToCart = (product, sizeOptions = []) => {
+    const selectedSize =
+      selectedCardSizes[product.id] || product.requestedSize || '';
+    if (sizeOptions.length > 0 && !selectedSize) {
+      setSizePromptIds((prev) => ({ ...prev, [product.id]: true }));
+      return;
+    }
+    setSizePromptIds((prev) => ({ ...prev, [product.id]: false }));
     const usdPrice =
       typeof product.priceUsd === 'number' && product.priceUsd > 0
         ? product.priceUsd
@@ -142,7 +156,9 @@ export default function AiChatWidget() {
         category: product.category,
         rating: product.rating,
       },
-      1
+      1,
+      '',
+      selectedSize
     );
   };
 
@@ -205,6 +221,21 @@ export default function AiChatWidget() {
                       <span>Retry</span>
                     </button>
                   )}
+                  {Array.isArray(msg.actionLinks) && msg.actionLinks.length > 0 && (
+                    <div className="ai-policy-links">
+                      {msg.actionLinks.map((linkItem) => (
+                        <Link
+                          key={linkItem.to}
+                          to={linkItem.to}
+                          className="ai-policy-link-btn"
+                          onClick={() => setOpen(false)}
+                        >
+                          <span>{linkItem.label}</span>
+                          <ExternalLink size={12} aria-hidden="true" />
+                        </Link>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {Array.isArray(msg.recommendedProducts) && msg.recommendedProducts.length > 0 && (
@@ -217,14 +248,25 @@ export default function AiChatWidget() {
                       const ratingVal = Number(product.rating?.rate || 0).toFixed(1);
                       const inStock =
                         product.inStock !== false && Number(product.stockCount ?? 1) > 0;
-                      const alreadyAdded = isInCart(product.id);
+                      const sizeOptions = Array.isArray(product.sizes)
+                        ? product.sizes
+                        : getProductSizes(product);
+                      const chosenSize =
+                        selectedCardSizes[product.id] || product.requestedSize || '';
+                      const alreadyAdded =
+                        sizeOptions.length > 0
+                          ? Boolean(chosenSize) && isInCart(product.id, '', chosenSize)
+                          : isInCart(product.id);
                       const canAdd =
                         inStock && Number.isFinite(Number(product.id));
+                      const productUrl = chosenSize
+                        ? `/products/${product.id}?size=${encodeURIComponent(chosenSize)}`
+                        : `/products/${product.id}`;
 
                       return (
                         <article key={product.id} className="ai-rec-card">
                           <Link
-                            to={`/products/${product.id}`}
+                            to={productUrl}
                             className="ai-rec-top"
                             onClick={() => setOpen(false)}
                           >
@@ -251,9 +293,44 @@ export default function AiChatWidget() {
                             </div>
                           </Link>
 
+                          {sizeOptions.length > 0 && (
+                            <div className="ai-rec-size-row">
+                              <div className="ai-rec-size-chips" role="radiogroup" aria-label={`Select size for ${product.title}`}>
+                                {sizeOptions.map((opt) => {
+                                  const active = chosenSize === opt.label;
+                                  return (
+                                    <button
+                                      key={opt.label}
+                                      type="button"
+                                      role="radio"
+                                      aria-checked={active}
+                                      disabled={!opt.available}
+                                      className={`ai-rec-size-chip ${active ? 'active' : ''}`}
+                                      onClick={() => {
+                                        setSelectedCardSizes((prev) => ({
+                                          ...prev,
+                                          [product.id]: opt.label,
+                                        }));
+                                        setSizePromptIds((prev) => ({
+                                          ...prev,
+                                          [product.id]: false,
+                                        }));
+                                      }}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              {sizePromptIds[product.id] && (
+                                <div className="ai-rec-size-hint">Select a size first</div>
+                              )}
+                            </div>
+                          )}
+
                           <div className="ai-rec-actions">
                             <Link
-                              to={`/products/${product.id}`}
+                              to={productUrl}
                               className="ai-rec-btn secondary"
                               onClick={() => setOpen(false)}
                             >
@@ -264,7 +341,7 @@ export default function AiChatWidget() {
                               type="button"
                               className={`ai-rec-btn primary ${alreadyAdded ? 'added' : ''}`}
                               disabled={!canAdd}
-                              onClick={() => handleAddToCart(product)}
+                              onClick={() => handleAddToCart(product, sizeOptions)}
                             >
                               {alreadyAdded ? (
                                 <>
@@ -274,7 +351,13 @@ export default function AiChatWidget() {
                               ) : (
                                 <>
                                   <ShoppingCart size={12} aria-hidden="true" />
-                                  <span>{inStock ? 'Add to Cart' : 'Unavailable'}</span>
+                                  <span>
+                                    {!inStock
+                                      ? 'Unavailable'
+                                      : sizeOptions.length > 0 && !chosenSize
+                                        ? 'Pick Size'
+                                        : 'Add to Cart'}
+                                  </span>
                                 </>
                               )}
                             </button>

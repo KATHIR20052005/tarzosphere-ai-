@@ -127,11 +127,12 @@
 /* Order Summary Panel */
 .summary-card {
   position: sticky;
-  top: 94px;
-  padding: 28px;
-  background-color: var(--bg-subtle);
+  top: 120px;
+  padding: 22px;
+  background-color: var(--bg-canvas);
   border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
 }
 
 .summary-title {
@@ -318,8 +319,8 @@
 }
 
 .payment-option-card.active .payment-option-icon {
-  background-color: var(--palette-navy);
-  color: var(--palette-teal);
+  background-color: var(--brand-blue);
+  color: #FFFFFF;
 }
 
 .payment-option-copy {
@@ -623,14 +624,14 @@
 }
 
 .auth-submit-btn {
-  background-color: var(--palette-navy);
-  border-color: var(--palette-navy);
-  border-radius: 10px;
+  background-color: var(--brand-blue);
+  border-color: var(--brand-blue);
+  border-radius: var(--radius-sm);
 }
 
 .auth-submit-btn:hover:not(:disabled) {
-  background-color: var(--palette-midnight);
-  border-color: var(--palette-midnight);
+  background-color: var(--brand-blue-dark);
+  border-color: var(--brand-blue-dark);
 }
 
 .auth-google-btn {
@@ -879,9 +880,9 @@
 }
 
 .auth-method-tab.active {
-  background-color: var(--accent-soft);
-  border-color: var(--palette-navy);
-  color: var(--palette-midnight);
+  background-color: var(--brand-blue-soft);
+  border-color: var(--brand-blue);
+  color: var(--brand-blue);
 }
 
 .phone-input-row {
@@ -926,8 +927,8 @@
 }
 
 .otp-box:focus {
-  border-color: var(--palette-teal);
-  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.25);
+  border-color: var(--brand-blue);
+  box-shadow: 0 0 0 3px rgba(40, 116, 240, 0.22);
 }
 
 .otp-input {

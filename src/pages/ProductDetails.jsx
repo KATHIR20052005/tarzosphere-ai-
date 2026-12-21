@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
-import { useParams, useSearchParams, Link } from 'react-router-dom';
+import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom';
 import {
   Star,
   Heart,
-  ShoppingBag,
+  ShoppingCart,
+  Zap,
   Minus,
   Plus,
   Truck,
@@ -23,6 +24,10 @@ import {
   persistVariantSelection,
   resolveProductVariant,
   getProductVariantMedia,
+  getProductSizes,
+  FREE_SHIPPING_THRESHOLD_INR,
+  STANDARD_SHIPPING_FEE_INR,
+  formatInr,
 } from '../services/productService';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
@@ -40,16 +45,20 @@ export default function ProductDetails() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedVariant = searchParams.get('variant') || '';
   const requestedColor = searchParams.get('color') || '';
+  const requestedSize = searchParams.get('size') || '';
 
   const { user } = useAuth();
   const { addToCart } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
   const { toggleCompare, isInCompare } = useCompare();
+  const navigate = useNavigate();
 
   const [product, setProduct] = useState(null);
   const [relatedProducts, setRelatedProducts] = useState([]);
   const [quantity, setQuantity] = useState(1);
   const [selectedVariantId, setSelectedVariantId] = useState('');
+  const [selectedSize, setSelectedSize] = useState('');
+  const [sizeError, setSizeError] = useState('');
   const [activeImageId, setActiveImageId] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -62,6 +71,8 @@ export default function ProductDetails() {
       setError('');
       setQuantity(1);
       setSelectedVariantId('');
+      setSelectedSize('');
+      setSizeError('');
       setActiveImageId('');
       window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -85,6 +96,16 @@ export default function ProductDetails() {
         } else {
           setSelectedVariantId('');
           setActiveImageId('');
+        }
+
+        const sizes = getProductSizes(productData);
+        if (sizes.length > 0 && requestedSize) {
+          const matchedSize = sizes.find(
+            (s) => s.available && s.label.toLowerCase() === requestedSize.trim().toLowerCase()
+          );
+          setSelectedSize(matchedSize ? matchedSize.label : '');
+        } else {
+          setSelectedSize('');
         }
 
         const categoryItems = await getProductsByCategory(productData.category);
@@ -143,6 +164,14 @@ export default function ProductDetails() {
     setSearchParams(nextParams, { replace: true });
   };
 
+  const handleSelectSize = (sizeLabel) => {
+    setSelectedSize(sizeLabel);
+    if (sizeError) setSizeError('');
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('size', sizeLabel);
+    setSearchParams(nextParams, { replace: true });
+  };
+
   if (loading) {
     return (
       <section className="section">
@@ -188,6 +217,10 @@ export default function ProductDetails() {
     activeImageId
   );
 
+  const sizeOptions = getProductSizes(product);
+  const needsSizeSelection = sizeOptions.length > 0;
+  const hasAnyAvailableSize = !needsSizeSelection || sizeOptions.some((s) => s.available);
+
   const wishlisted = isInWishlist(product.id);
   const compared = isInCompare(product.id);
   const activePrice = resolvedVariant?.price ?? product.price;
@@ -195,9 +228,35 @@ export default function ProductDetails() {
     ? resolvedVariant.inStock !== false
     : product.inStock !== false;
   const stockCount = resolvedVariant ? resolvedVariant.stockCount : product.stockCount ?? 15;
-  const ratingValue = product.rating?.rate ?? 0;
-  const ratingCount = product.rating?.count ?? 0;
-  const roundedStars = Math.round(ratingValue);
+  const ratingValue = Number(product.rating?.rate) || 0;
+  const ratingCount = Number(product.rating?.count) || 0;
+  const rawDiscount = Number(product.discountPercentage) || 0;
+  const roundedDiscount = rawDiscount >= 1 ? Math.round(rawDiscount) : 0;
+  const hasRealDiscount = roundedDiscount >= 1 && roundedDiscount < 95 && activePrice > 0;
+  const originalPrice = hasRealDiscount
+    ? activePrice / (1 - rawDiscount / 100)
+    : null;
+
+  const handleAddToCartClick = () => {
+    if (needsSizeSelection && !selectedSize) {
+      setSizeError('Please select a size before adding this item to your cart.');
+      return false;
+    }
+    setSizeError('');
+    addToCart(
+      { ...product, price: activePrice },
+      quantity,
+      selectedColor,
+      selectedSize
+    );
+    return true;
+  };
+
+  const handleBuyNowClick = () => {
+    if (handleAddToCartClick()) {
+      navigate('/checkout');
+    }
+  };
 
   return (
     <>
@@ -219,6 +278,7 @@ export default function ProductDetails() {
 
       <section className="section">
         <div className="container">
+          <div className="pdp-shell-card">
           <div className="pdp-grid">
             <div className="pdp-gallery-wrap">
               <div className="pdp-gallery">
@@ -271,20 +331,12 @@ export default function ProductDetails() {
               <h1 className="pdp-title">{product.title}</h1>
 
               <div className="pdp-rating-row">
-                <div className="stars-row" aria-label={`Rated ${ratingValue} out of 5 stars`}>
-                  {[1, 2, 3, 4, 5].map((starNum) => (
-                    <Star
-                      key={starNum}
-                      size={16}
-                      className={starNum <= roundedStars ? 'star-icon-filled' : ''}
-                      color={starNum <= roundedStars ? '#d97706' : '#cbd5e1'}
-                      fill={starNum <= roundedStars ? '#d97706' : 'none'}
-                      aria-hidden="true"
-                    />
-                  ))}
-                </div>
+                <span className="rating-badge-green" aria-label={`Rated ${ratingValue.toFixed(1)} out of 5 stars`}>
+                  <span>{ratingValue.toFixed(1)}</span>
+                  <Star size={12} className="star-icon-filled" aria-hidden="true" />
+                </span>
                 <span className="tabular-nums">
-                  <strong>{ratingValue.toFixed(1)}</strong> · {ratingCount} reviews
+                  {ratingCount} ratings &amp; reviews
                 </span>
                 <button
                   type="button"
@@ -302,6 +354,12 @@ export default function ProductDetails() {
 
               <div className="pdp-price-stock-row">
                 <div className="pdp-price">{formatPrice(activePrice)}</div>
+                {hasRealDiscount && originalPrice && (
+                  <>
+                    <span className="pdp-price-original">{formatPrice(originalPrice)}</span>
+                    <span className="pdp-discount-pct">{roundedDiscount}% off</span>
+                  </>
+                )}
                 <span
                   className={`pdp-stock-badge ${
                     isVariantInStock ? 'in-stock' : 'out-of-stock'
@@ -357,6 +415,49 @@ export default function ProductDetails() {
                 </div>
               )}
 
+              {needsSizeSelection && (
+                <div className="pdp-size-section">
+                  <div className="size-variant-label">
+                    <span className="form-label">Size:</span>
+                    {selectedSize ? (
+                      <strong>{selectedSize}</strong>
+                    ) : (
+                      <span className="size-prompt-muted">Please select a size</span>
+                    )}
+                  </div>
+                  <div
+                    className="size-options-grid"
+                    role="radiogroup"
+                    aria-label={`Select size for ${product.title}`}
+                  >
+                    {sizeOptions.map((option) => {
+                      const isSelected = selectedSize === option.label;
+                      return (
+                        <button
+                          key={option.label}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          aria-disabled={!option.available}
+                          disabled={!option.available}
+                          className={`size-option-btn ${isSelected ? 'active' : ''} ${
+                            !option.available ? 'disabled' : ''
+                          }`}
+                          onClick={() => option.available && handleSelectSize(option.label)}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {sizeError && (
+                    <p className="size-error-msg" role="alert">
+                      {sizeError}
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="pdp-qty-row">
                 <span className="form-label">Quantity</span>
                 <div className="qty-stepper">
@@ -388,13 +489,23 @@ export default function ProductDetails() {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={!isVariantInStock}
-                  onClick={() =>
-                    addToCart({ ...product, price: activePrice }, quantity, selectedColor)
-                  }
+                  disabled={!isVariantInStock || !hasAnyAvailableSize}
+                  onClick={handleAddToCartClick}
                 >
-                  <ShoppingBag size={16} aria-hidden="true" />
-                  <span>{isVariantInStock ? 'Add to Cart' : 'Out of Stock'}</span>
+                  <ShoppingCart size={16} aria-hidden="true" />
+                  <span>
+                    {!isVariantInStock || !hasAnyAvailableSize ? 'Out of Stock' : 'Add to Cart'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-buy-now"
+                  disabled={!isVariantInStock || !hasAnyAvailableSize}
+                  onClick={handleBuyNowClick}
+                >
+                  <Zap size={16} aria-hidden="true" />
+                  <span>Buy Now</span>
                 </button>
 
                 <button
@@ -427,7 +538,11 @@ export default function ProductDetails() {
                   <Truck size={18} className="pdp-perk-icon" aria-hidden="true" />
                   <div>
                     <strong>{product.shippingInformation || 'Complimentary Delivery'}</strong>
-                    <div>Free standard shipping on orders above ₹1,000.</div>
+                    <div>
+                      Free standard shipping on orders above {formatInr(FREE_SHIPPING_THRESHOLD_INR)}{' '}
+                      ({formatInr(STANDARD_SHIPPING_FEE_INR)} below{' '}
+                      {formatInr(FREE_SHIPPING_THRESHOLD_INR)}).
+                    </div>
                   </div>
                 </div>
                 <div className="pdp-perk-item">
@@ -441,6 +556,7 @@ export default function ProductDetails() {
                 </div>
               </div>
             </div>
+          </div>
           </div>
         </div>
       </section>

@@ -77,12 +77,41 @@ function deriveRatingVerdict(counts) {
   return 'Mixed';
 }
 
-function readCachedSummary(productId) {
+function ensureNormalizedPercentages(counts, candidatePercentages) {
+  const total = counts.positive + counts.neutral + counts.negative;
+  if (total <= 0) return { positive: 0, neutral: 0, negative: 0 };
+  if (candidatePercentages) {
+    const p = Number(candidatePercentages.positive);
+    const n = Number(candidatePercentages.neutral);
+    const g = Number(candidatePercentages.negative);
+    if (
+      Number.isInteger(p) &&
+      Number.isInteger(n) &&
+      Number.isInteger(g) &&
+      p >= 0 &&
+      n >= 0 &&
+      g >= 0 &&
+      p + n + g === 100
+    ) {
+      return { positive: p, neutral: n, negative: g };
+    }
+  }
+  return computePercentages(counts);
+}
+
+function readCachedSummary(productId, productTitle) {
   try {
     const raw = sessionStorage.getItem(`${CACHE_PREFIX}${productId}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || !parsed.data || !parsed.signature) return null;
+    if (
+      parsed.data.productTitle &&
+      productTitle &&
+      parsed.data.productTitle.trim().toLowerCase() !== String(productTitle).trim().toLowerCase()
+    ) {
+      return null;
+    }
     return parsed;
   } catch {
     return null;
@@ -106,15 +135,18 @@ export default function AiReviewSummarizer({ productId, productTitle, reviews = 
 
   const ratingStats = useMemo(() => {
     const counts = { positive: 0, neutral: 0, negative: 0 };
+    let sum = 0;
     reviews.forEach((rev) => {
       const score = Number(rev.rating) || 0;
+      sum += score;
       if (score >= 4) counts.positive += 1;
       else if (score === 3) counts.neutral += 1;
       else counts.negative += 1;
     });
     const percentages = computePercentages(counts);
     const verdict = deriveRatingVerdict(counts);
-    return { counts, percentages, verdict };
+    const averageRating = reviews.length > 0 ? Number((sum / reviews.length).toFixed(1)) : 0;
+    return { counts, percentages, verdict, averageRating };
   }, [reviews]);
 
   const [analysis, setAnalysis] = useState(null);
@@ -125,7 +157,7 @@ export default function AiReviewSummarizer({ productId, productTitle, reviews = 
   // Load any previously generated summary for this product from sessionStorage
   useEffect(() => {
     setError('');
-    const cached = readCachedSummary(productId);
+    const cached = readCachedSummary(productId, productTitle);
     if (cached) {
       setAnalysis(cached.data);
       setCachedSignature(cached.signature);
@@ -133,7 +165,7 @@ export default function AiReviewSummarizer({ productId, productTitle, reviews = 
       setAnalysis(null);
       setCachedSignature('');
     }
-  }, [productId]);
+  }, [productId, productTitle]);
 
   const isStale = Boolean(analysis && cachedSignature && cachedSignature !== reviewSignature);
 
@@ -156,14 +188,16 @@ export default function AiReviewSummarizer({ productId, productTitle, reviews = 
     }
   };
 
-  // Prefer AI sentiment counts when current, otherwise fall back transparently to real star ratings.
-  const useAiCounts = Boolean(analysis && !isStale && analysis.sentimentCounts);
-  const displayCounts = useAiCounts ? analysis.sentimentCounts : ratingStats.counts;
-  const displayPercentages = useAiCounts
-    ? analysis.sentimentPercentages || computePercentages(analysis.sentimentCounts)
+  // Prefer current summary sentiment counts when fresh, otherwise fall back transparently to real star ratings.
+  const useSummaryCounts = Boolean(analysis && !isStale && analysis.sentimentCounts);
+  const displayCounts = useSummaryCounts ? analysis.sentimentCounts : ratingStats.counts;
+  const displayPercentages = useSummaryCounts
+    ? ensureNormalizedPercentages(analysis.sentimentCounts, analysis.sentimentPercentages)
     : ratingStats.percentages;
-  const displayVerdict = useAiCounts ? analysis.overallSentiment : ratingStats.verdict;
+  const displayVerdict = useSummaryCounts ? analysis.overallSentiment : ratingStats.verdict;
   const verdictTone = getSentimentToneClass(displayVerdict);
+  const isLocalFallback = Boolean(useSummaryCounts && analysis.source === 'local');
+  const displayTotal = displayCounts.positive + displayCounts.neutral + displayCounts.negative;
 
   return (
     <div className="ai-sum-widget" aria-live="polite">
@@ -174,12 +208,12 @@ export default function AiReviewSummarizer({ productId, productTitle, reviews = 
           </div>
           <div>
             <h3 className="ai-sum-title">AI Review Summarizer</h3>
-            <p className="ai-sum-subtitle">
+            <p className="ai-sum-subtitle tabular-nums">
               {totalCount === 0
                 ? 'Waiting for the first customer review'
-                : useAiCounts
-                  ? `AI-analyzed from ${analysis.analyzedCount || totalCount} verified review${(analysis.analyzedCount || totalCount) === 1 ? '' : 's'}`
-                  : `Live star breakdown from ${totalCount} review${totalCount === 1 ? '' : 's'} · Run AI for pros & cons`}
+                : useSummaryCounts
+                  ? `${isLocalFallback ? 'Summarized' : 'AI-analyzed'} from ${analysis.analyzedCount || displayTotal || totalCount} verified review${(analysis.analyzedCount || displayTotal || totalCount) === 1 ? '' : 's'} · Avg ${ratingStats.averageRating.toFixed(1)}/5`
+                  : `Avg ${ratingStats.averageRating.toFixed(1)}/5 from ${totalCount} review${totalCount === 1 ? '' : 's'} · Summarize for key takeaways`}
             </p>
           </div>
         </div>
@@ -227,7 +261,7 @@ export default function AiReviewSummarizer({ productId, productTitle, reviews = 
         <div className="ai-sum-sentiment-box">
           <div className="ai-sum-verdict-row">
             <span className="ai-sum-label">
-              {useAiCounts ? 'Sentiment Breakdown' : 'Quick Rating Sentiment'}
+              {useSummaryCounts ? 'Sentiment Breakdown' : 'Quick Rating Sentiment'}
             </span>
             <span className={`ai-sum-verdict-pill ${verdictTone}`}>{displayVerdict}</span>
           </div>

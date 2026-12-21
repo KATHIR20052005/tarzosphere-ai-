@@ -28,18 +28,26 @@ function sanitizeRating(rating) {
   };
 }
 
-export function getCartItemDocId(productId, selectedColor = '') {
+export function getCartItemDocId(productId, selectedColor = '', selectedSize = '') {
   const numId = String(Math.round(Number(productId)));
-  const slug = clampString(selectedColor, 40)
+  const colorSlug = clampString(selectedColor, 40)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return slug ? `${numId}__${slug}` : numId;
+  const sizeSlug = clampString(selectedSize, 24)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const parts = [numId];
+  if (colorSlug) parts.push(colorSlug);
+  if (sizeSlug) parts.push(`size-${sizeSlug}`);
+  return parts.join('__');
 }
 
 function buildCartDocPayload(item) {
   const safeRating = sanitizeRating(item.rating);
   const safeColor = clampString(item.selectedColor || '', 40);
+  const safeSize = clampString(item.selectedSize || '', 24);
   const payload = {
     id: Math.round(Number(item.id)),
     title: clampString(item.title, 250) || 'Product',
@@ -54,6 +62,9 @@ function buildCartDocPayload(item) {
   }
   if (safeColor) {
     payload.selectedColor = safeColor;
+  }
+  if (safeSize) {
+    payload.selectedSize = safeSize;
   }
   return payload;
 }
@@ -97,7 +108,7 @@ export async function fetchUserCart(uid) {
  * Create or update a single cart item in users/{uid}/cart/{itemDocId}.
  */
 export async function upsertCartItem(uid, item) {
-  const itemId = getCartItemDocId(item.id, item.selectedColor);
+  const itemId = getCartItemDocId(item.id, item.selectedColor, item.selectedSize);
   const path = `users/${uid}/cart/${itemId}`;
   try {
     await setDoc(doc(db, 'users', uid, 'cart', itemId), buildCartDocPayload(item));
@@ -109,8 +120,8 @@ export async function upsertCartItem(uid, item) {
 /**
  * Remove a single cart item from users/{uid}/cart/{itemDocId}.
  */
-export async function deleteCartItem(uid, productId, selectedColor = '') {
-  const itemId = getCartItemDocId(productId, selectedColor);
+export async function deleteCartItem(uid, productId, selectedColor = '', selectedSize = '') {
+  const itemId = getCartItemDocId(productId, selectedColor, selectedSize);
   const path = `users/${uid}/cart/${itemId}`;
   try {
     await deleteDoc(doc(db, 'users', uid, 'cart', itemId));
@@ -125,7 +136,9 @@ export async function deleteCartItem(uid, productId, selectedColor = '') {
 export async function clearUserCart(uid, items = []) {
   const path = `users/${uid}/cart`;
   try {
-    let ids = items.map((item) => getCartItemDocId(item.id, item.selectedColor));
+    let ids = items.map((item) =>
+      getCartItemDocId(item.id, item.selectedColor, item.selectedSize)
+    );
     if (ids.length === 0) {
       const snap = await getDocs(query(collection(db, 'users', uid, 'cart'), limit(100)));
       ids = snap.docs.map((d) => d.id);
@@ -153,7 +166,7 @@ export async function mergeGuestAndCloudCart(uid, guestItems = []) {
 
   const mergedMap = new Map();
   cloudItems.forEach((item) => {
-    const key = getCartItemDocId(item.id, item.selectedColor);
+    const key = getCartItemDocId(item.id, item.selectedColor, item.selectedSize);
     mergedMap.set(key, { ...item });
   });
 
@@ -162,7 +175,8 @@ export async function mergeGuestAndCloudCart(uid, guestItems = []) {
     const id = Math.round(Number(guestItem.id));
     if (!id) return;
     const selectedColor = clampString(guestItem.selectedColor || '', 40);
-    const key = getCartItemDocId(id, selectedColor);
+    const selectedSize = clampString(guestItem.selectedSize || '', 24);
+    const key = getCartItemDocId(id, selectedColor, selectedSize);
     const guestQty = Math.max(1, Math.min(99, Math.round(Number(guestItem.quantity) || 1)));
 
     if (mergedMap.has(key)) {
@@ -184,6 +198,9 @@ export async function mergeGuestAndCloudCart(uid, guestItems = []) {
       if (selectedColor) {
         added.selectedColor = selectedColor;
       }
+      if (selectedSize) {
+        added.selectedSize = selectedSize;
+      }
       mergedMap.set(key, added);
       itemsToPersist.push(added);
     }
@@ -194,7 +211,7 @@ export async function mergeGuestAndCloudCart(uid, guestItems = []) {
     try {
       const batch = writeBatch(db);
       itemsToPersist.forEach((item) => {
-        const itemId = getCartItemDocId(item.id, item.selectedColor);
+        const itemId = getCartItemDocId(item.id, item.selectedColor, item.selectedSize);
         batch.set(doc(db, 'users', uid, 'cart', itemId), buildCartDocPayload(item));
       });
       await batch.commit();

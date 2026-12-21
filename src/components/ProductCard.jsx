@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Heart, ShoppingBag, Star, Eye, ArrowLeftRight } from 'lucide-react';
+import { Heart, ShoppingCart, Star, Eye, ArrowLeftRight } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { useCompare } from '../context/CompareContext';
@@ -16,8 +16,9 @@ import {
 import ProductImage from './ProductImage';
 
 /**
- * Individual product card displaying image, metadata, rating, price,
- * independent product-specific color variants, wishlist toggle, and add-to-cart action.
+ * Clean white e-commerce product card with consistent image framing, green star rating badge,
+ * authentic discount strikethrough (computed only when real discountPercentage > 0),
+ * Add to Cart, Wishlist, Compare, and color variant swatches.
  */
 export default function ProductCard({ product }) {
   const { addToCart, isInCart } = useCart();
@@ -34,7 +35,6 @@ export default function ProductCard({ product }) {
     setSelectedVariantId(persisted?.variantId || '');
   }, [product?.id]);
 
-  // Strictly validate that the active variant belongs to this product ID
   const resolvedVariant =
     colorVariants.length > 0
       ? resolveProductVariant(product, selectedVariantId) || colorVariants[0]
@@ -61,8 +61,16 @@ export default function ProductCard({ product }) {
   const isVariantInStock = resolvedVariant
     ? resolvedVariant.inStock !== false
     : product.inStock !== false;
-  const rate = product.rating?.rate ?? 0;
-  const count = product.rating?.count ?? 0;
+  const rate = Number(product.rating?.rate) || 0;
+  const count = Number(product.rating?.count) || 0;
+
+  // Derive original price mathematically only from genuine API discountPercentage > 0
+  const rawDiscount = Number(product.discountPercentage) || 0;
+  const roundedDiscount = rawDiscount >= 1 ? Math.round(rawDiscount) : 0;
+  const hasRealDiscount = roundedDiscount >= 1 && roundedDiscount < 95 && activePrice > 0;
+  const originalPrice = hasRealDiscount
+    ? activePrice / (1 - rawDiscount / 100)
+    : null;
 
   const detailUrl = resolvedVariant
     ? `/products/${product.id}?variant=${encodeURIComponent(
@@ -97,7 +105,7 @@ export default function ProductCard({ product }) {
           title={wishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
         >
           <Heart
-            size={17}
+            size={15}
             fill={wishlisted ? 'currentColor' : 'none'}
             aria-hidden="true"
           />
@@ -111,25 +119,28 @@ export default function ProductCard({ product }) {
           aria-label={compared ? 'Remove from comparison' : 'Add to comparison'}
           title={compared ? 'Added to compare (click to remove)' : 'Compare product'}
         >
-          <ArrowLeftRight size={15} aria-hidden="true" />
+          <ArrowLeftRight size={14} aria-hidden="true" />
         </button>
       </div>
 
       <div className="product-card-body">
         <div className="product-meta-line">
           <span className="product-category-text">
-            {formatCategoryName(product.category)}
-          </span>
-          <span className="product-rating-inline" aria-label={`Rated ${rate} out of 5`}>
-            <Star size={13} className="star-icon-filled" aria-hidden="true" />
-            <span>{rate.toFixed(1)}</span>
-            <span className="product-rating-count">({count})</span>
+            {product.brand || formatCategoryName(product.category)}
           </span>
         </div>
 
         <h3 className="product-title">
           <Link to={detailUrl}>{product.title}</Link>
         </h3>
+
+        <div className="product-rating-row" aria-label={`Rated ${rate.toFixed(1)} out of 5`}>
+          <span className="rating-badge-green">
+            <span>{rate.toFixed(1)}</span>
+            <Star size={10} className="star-icon-filled" aria-hidden="true" />
+          </span>
+          <span className="product-rating-count">({count})</span>
+        </div>
 
         {colorVariants.length > 0 && resolvedVariant && (
           <div className="color-variant-block">
@@ -164,6 +175,12 @@ export default function ProductCard({ product }) {
 
         <div className="product-price-row">
           <span className="product-price">{formatPrice(activePrice)}</span>
+          {hasRealDiscount && originalPrice && (
+            <>
+              <span className="product-price-original">{formatPrice(originalPrice)}</span>
+              <span className="product-discount-pct">{roundedDiscount}% off</span>
+            </>
+          )}
         </div>
 
         <div className="product-card-actions">
@@ -173,12 +190,12 @@ export default function ProductCard({ product }) {
             onClick={() => addToCart({ ...product, price: activePrice }, 1, selectedColor)}
             disabled={!isVariantInStock}
           >
-            <ShoppingBag size={14} aria-hidden="true" />
+            <ShoppingCart size={13} aria-hidden="true" />
             <span className="cart-btn-label-full">
               {!isVariantInStock ? 'Out of Stock' : inCart ? 'Add More' : 'Add to Cart'}
             </span>
             <span className="cart-btn-label-short">
-              {!isVariantInStock ? 'Sold Out' : inCart ? '+1 More' : 'Add'}
+              {!isVariantInStock ? 'Sold Out' : inCart ? '+1' : 'Add'}
             </span>
           </button>
 
@@ -188,7 +205,7 @@ export default function ProductCard({ product }) {
             aria-label={`View details for ${product.title}`}
             title="View Details"
           >
-            <Eye size={15} aria-hidden="true" />
+            <Eye size={14} aria-hidden="true" />
           </Link>
         </div>
       </div>

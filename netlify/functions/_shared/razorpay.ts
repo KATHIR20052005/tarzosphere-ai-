@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 export const USD_TO_INR_RATE = 84;
-export const FREE_SHIPPING_THRESHOLD_INR = 1000;
+export const FREE_SHIPPING_THRESHOLD_INR = 2000;
 export const STANDARD_SHIPPING_FEE_INR = 30;
 
 const RAZORPAY_API_BASE = 'https://api.razorpay.com/v1';
@@ -74,6 +74,7 @@ export interface VerifiedLineItem {
   image: string;
   category: string;
   selectedColor?: string;
+  selectedSize?: string;
 }
 
 export interface TrustedOrderTotals {
@@ -246,10 +247,17 @@ export function parseJsonBody(event: NetlifyEvent): Record<string, unknown> {
   }
 }
 
+function cleanEnvSecret(raw: string | undefined): string {
+  return String(raw || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+}
+
 export function getRazorpayCredentials(): RazorpayCredentials {
-  const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
-  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
-  const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+  const keyId = cleanEnvSecret(process.env.RAZORPAY_KEY_ID);
+  const keySecret = cleanEnvSecret(process.env.RAZORPAY_KEY_SECRET);
+  const webhookSecret = cleanEnvSecret(process.env.RAZORPAY_WEBHOOK_SECRET);
 
   const isPlaceholder = (val: string) =>
     !val ||
@@ -258,7 +266,12 @@ export function getRazorpayCredentials(): RazorpayCredentials {
     val.includes('YOUR_') ||
     val.includes('MY_');
 
-  const validKeyId = isPlaceholder(keyId) ? '' : keyId;
+  const rawValidKeyId = isPlaceholder(keyId) ? '' : keyId;
+  const hasValidKeyPrefix =
+    !rawValidKeyId ||
+    rawValidKeyId.startsWith('rzp_test_') ||
+    rawValidKeyId.startsWith('rzp_live_');
+  const validKeyId = hasValidKeyPrefix ? rawValidKeyId : '';
   const validKeySecret = isPlaceholder(keySecret) ? '' : keySecret;
   const validWebhookSecret = isPlaceholder(webhookSecret) ? '' : webhookSecret;
 
@@ -285,7 +298,6 @@ export function getPublicPaymentConfig(): Record<string, unknown> {
     configured: creds.configured,
     webhookConfigured: creds.webhookConfigured,
     mode: creds.mode,
-    keyId: creds.configured ? creds.keyId : '',
     currency: 'INR',
     codEnabled: true,
     freeShippingThresholdInr: FREE_SHIPPING_THRESHOLD_INR,
@@ -632,6 +644,8 @@ export async function calculateTrustedOrderTotals(
     const lineTotalInr = unitPriceInr * qty;
     const cleanColor =
       typeof line?.selectedColor === 'string' ? line.selectedColor.trim().slice(0, 40) : '';
+    const cleanSize =
+      typeof line?.selectedSize === 'string' ? line.selectedSize.trim().slice(0, 20) : '';
 
     verifiedItems.push({
       id: numericId,
@@ -643,6 +657,7 @@ export async function calculateTrustedOrderTotals(
       image: String(baseProd?.image || customProd?.image || '').slice(0, 500),
       category: String(baseProd?.category || customProd?.category || 'general').slice(0, 80),
       ...(cleanColor ? { selectedColor: cleanColor } : {}),
+      ...(cleanSize ? { selectedSize: cleanSize } : {}),
     });
 
     subtotalInr += lineTotalInr;
@@ -711,8 +726,14 @@ export async function createRazorpayOrderApi(params: {
   };
 
   if (!res.ok || !payload?.id) {
+    const rawDesc =
+      payload?.error?.description || `Razorpay Orders API returned status ${res.status}.`;
+    const isAuthError =
+      res.status === 401 || rawDesc.toLowerCase().includes('authentication failed');
     throw makeHttpError(
-      payload?.error?.description || `Razorpay Orders API returned status ${res.status}.`,
+      isAuthError
+        ? 'Razorpay authentication failed. Verify that RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Netlify Environment Variables belong to the same Razorpay account and mode (Test/Live), with no extra quotes or spaces. You can also place this order using Cash on Delivery.'
+        : rawDesc,
       502
     );
   }
@@ -748,7 +769,9 @@ export async function fetchRazorpayOrderApi(
   };
   if (!res.ok || !payload?.id) {
     throw makeHttpError(
-      payload?.error?.description || 'Unable to verify order with Razorpay.',
+      res.status === 401
+        ? 'Razorpay authentication failed while verifying order. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Netlify Environment Variables.'
+        : payload?.error?.description || 'Unable to verify order with Razorpay.',
       502
     );
   }
@@ -776,7 +799,9 @@ export async function fetchRazorpayPaymentApi(
   };
   if (!res.ok || !payload?.id) {
     throw makeHttpError(
-      payload?.error?.description || 'Unable to verify payment status with Razorpay.',
+      res.status === 401
+        ? 'Razorpay authentication failed while verifying payment. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Netlify Environment Variables.'
+        : payload?.error?.description || 'Unable to verify payment status with Razorpay.',
       502
     );
   }
@@ -810,7 +835,9 @@ export async function captureRazorpayPaymentApi(
   };
   if (!res.ok || !payload?.id) {
     throw makeHttpError(
-      payload?.error?.description || 'Unable to capture authorized payment.',
+      res.status === 401
+        ? 'Razorpay authentication failed while capturing payment. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Netlify Environment Variables.'
+        : payload?.error?.description || 'Unable to capture authorized payment.',
       502
     );
   }

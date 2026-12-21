@@ -1,6 +1,11 @@
 import { Link } from 'react-router-dom';
 import { ShieldCheck, Truck, Sparkles, ArrowRight } from 'lucide-react';
 import ProductImage from '../components/ProductImage';
+import {
+  FREE_SHIPPING_THRESHOLD_INR,
+  STANDARD_SHIPPING_FEE_INR,
+  formatInr,
+} from '../services/productService';
 
 const STUDIO_IMAGE = '/src/assets/images/about_curation_studio_1795412832791.jpg';
 
@@ -82,8 +87,9 @@ export default function About() {
               </div>
               <h3 className="value-title">Predictable Delivery</h3>
               <p className="value-text">
-                Orders over ₹1,000 qualify automatically for free standard shipping with transparent
-                flat-rate pricing on smaller orders.
+                Orders over {formatInr(FREE_SHIPPING_THRESHOLD_INR)} qualify automatically for free
+                standard shipping, with a flat {formatInr(STANDARD_SHIPPING_FEE_INR)} fee on
+                smaller orders.
               </p>
             </article>
 

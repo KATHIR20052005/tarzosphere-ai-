@@ -1,8 +1,13 @@
 import { Link } from 'react-router-dom';
+import { Truck, RotateCcw, ShieldCheck, Headphones } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import {
+  FREE_SHIPPING_THRESHOLD_INR,
+  formatInr,
+} from '../services/productService';
 
 /**
- * Site-wide footer with brand summary, store navigation, and customer care links.
+ * Professional dark multi-column e-commerce footer with trust strip and policy links.
  */
 export default function Footer() {
   const currentYear = new Date().getFullYear();
@@ -11,7 +16,26 @@ export default function Footer() {
   return (
     <footer className="site-footer">
       <div className="container">
-        <div className="footer-grid">
+        <div className="footer-trust-bar">
+          <span className="footer-trust-chip">
+            <Truck size={16} aria-hidden="true" />
+            <span>Free Delivery above {formatInr(FREE_SHIPPING_THRESHOLD_INR)}</span>
+          </span>
+          <span className="footer-trust-chip">
+            <RotateCcw size={16} aria-hidden="true" />
+            <span>30-Day Easy Returns</span>
+          </span>
+          <span className="footer-trust-chip">
+            <ShieldCheck size={16} aria-hidden="true" />
+            <span>Secure Razorpay & Cash on Delivery</span>
+          </span>
+          <span className="footer-trust-chip">
+            <Headphones size={16} aria-hidden="true" />
+            <span>24x7 JR Assistant Support</span>
+          </span>
+        </div>
+
+        <div className="footer-grid" style={{ paddingTop: '32px' }}>
           <div>
             <Link to="/" className="footer-brand-name">
               <span className="brand-logo" aria-hidden="true">
@@ -24,14 +48,14 @@ export default function Footer() {
               <span>TARZOSPHERE AI</span>
             </Link>
             <p className="footer-brand-desc">
-              Shop Smarter. Discover Better. An AI-powered online storefront curated for everyday
-              electronics, beauty, fragrances, furniture, and wardrobe essentials with JR assistant
-              and smart recommendations.
+              Shop Smarter. Discover Better. Your trusted online store for electronics, fashion,
+              beauty, home essentials, watches, and groceries with smart recommendations and
+              live verified ratings.
             </p>
           </div>
 
           <div>
-            <h3 className="footer-col-title">Shop</h3>
+            <h3 className="footer-col-title">Shop Categories</h3>
             <ul className="footer-links">
               <li>
                 <Link to="/products">All Products</Link>
@@ -43,10 +67,13 @@ export default function Footer() {
                 <Link to="/products?category=laptops">Laptops</Link>
               </li>
               <li>
-                <Link to="/products?category=beauty">Beauty</Link>
+                <Link to="/products?category=beauty">Beauty & Care</Link>
               </li>
               <li>
-                <Link to="/products?category=fragrances">Fragrances</Link>
+                <Link to="/products?category=furniture">Home & Furniture</Link>
+              </li>
+              <li>
+                <Link to="/products?category=groceries">Groceries</Link>
               </li>
             </ul>
           </div>
@@ -77,20 +104,23 @@ export default function Footer() {
                 </>
               ) : (
                 <li>
-                  <Link to="/login">Sign In / Create Account</Link>
+                  <Link to="/login">Login / Sign Up</Link>
                 </li>
               )}
             </ul>
           </div>
 
           <div>
-            <h3 className="footer-col-title">Company</h3>
+            <h3 className="footer-col-title">Customer Care</h3>
             <ul className="footer-links">
               <li>
-                <Link to="/about">About TARZOSPHERE AI</Link>
+                <Link to="/about">About TarzoSphere</Link>
               </li>
               <li>
                 <Link to="/contact">Contact Support</Link>
+              </li>
+              <li>
+                <Link to="/track-order">Track Your Shipment</Link>
               </li>
               <li>
                 <a href="mailto:support@tarzosphere.example">support@tarzosphere.example</a>

@@ -160,23 +160,194 @@ export async function runAiSmartSearchRequest({ query, customProducts = [] }) {
   return runLocalSmartSearch({ query });
 }
 
+function computeReviewPercentages(counts) {
+  const total = counts.positive + counts.neutral + counts.negative;
+  if (total <= 0) {
+    return { positive: 0, neutral: 0, negative: 0 };
+  }
+  const keys = ['positive', 'neutral', 'negative'];
+  const raw = keys.map((key) => {
+    const exact = (counts[key] / total) * 100;
+    return { key, floor: Math.floor(exact), remainder: exact - Math.floor(exact) };
+  });
+  let remaining = 100 - raw.reduce((sum, item) => sum + item.floor, 0);
+  raw
+    .slice()
+    .sort((a, b) => b.remainder - a.remainder)
+    .forEach((item) => {
+      if (remaining > 0) {
+        item.floor += 1;
+        remaining -= 1;
+      }
+    });
+  return raw.reduce(
+    (acc, item) => {
+      acc[item.key] = item.floor;
+      return acc;
+    },
+    { positive: 0, neutral: 0, negative: 0 }
+  );
+}
+
+function cleanExcerpt(text, maxLen = 96) {
+  const compact = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!compact) return '';
+  if (compact.length <= maxLen) return compact;
+  const sliced = compact.slice(0, maxLen);
+  const lastSpace = sliced.lastIndexOf(' ');
+  return `${(lastSpace > 40 ? sliced.slice(0, lastSpace) : sliced).trim()}…`;
+}
+
+/**
+ * Deterministic fallback computed strictly from actual customer reviews for the product.
+ * Never fabricates reviews, ratings, pros, cons, or sentiment statistics.
+ */
+export function analyzeReviewsLocally({ productTitle, reviews = [] }) {
+  const validReviews = (Array.isArray(reviews) ? reviews : []).filter(
+    (r) => r && Number.isFinite(Number(r.rating)) && Number(r.rating) > 0
+  );
+  const analyzedCount = validReviews.length;
+  const titleLabel = String(productTitle || 'this product').trim();
+
+  if (analyzedCount === 0) {
+    return {
+      productTitle: titleLabel,
+      analyzedCount: 0,
+      averageRating: 0,
+      overallSentiment: 'No Reviews Yet',
+      sentimentCounts: { positive: 0, neutral: 0, negative: 0 },
+      sentimentPercentages: { positive: 0, neutral: 0, negative: 0 },
+      summary: `There are no customer reviews for ${titleLabel} yet.`,
+      keyTakeaway: 'Be the first verified buyer to share feedback.',
+      pros: [],
+      cons: [],
+      source: 'local',
+    };
+  }
+
+  const counts = { positive: 0, neutral: 0, negative: 0 };
+  let ratingSum = 0;
+  const pros = [];
+  const cons = [];
+  const seenPros = new Set();
+  const seenCons = new Set();
+
+  validReviews.forEach((rev) => {
+    const score = Number(rev.rating) || 0;
+    ratingSum += score;
+    const excerpt = cleanExcerpt(rev.comment);
+    const key = excerpt.toLowerCase();
+
+    if (score >= 4) {
+      counts.positive += 1;
+      if (excerpt && !seenPros.has(key) && pros.length < 4) {
+        seenPros.add(key);
+        pros.push(excerpt);
+      }
+    } else if (score === 3) {
+      counts.neutral += 1;
+      if (excerpt && !seenCons.has(key) && cons.length < 4) {
+        seenCons.add(key);
+        cons.push(excerpt);
+      }
+    } else {
+      counts.negative += 1;
+      if (excerpt && !seenCons.has(key) && cons.length < 4) {
+        seenCons.add(key);
+        cons.push(excerpt);
+      }
+    }
+  });
+
+  const sentimentPercentages = computeReviewPercentages(counts);
+  const averageRating = Number((ratingSum / analyzedCount).toFixed(1));
+
+  let overallSentiment = 'Mixed';
+  if (counts.positive / analyzedCount >= 0.85 && counts.negative === 0) {
+    overallSentiment = 'Positive';
+  } else if (counts.positive / analyzedCount >= 0.6) {
+    overallSentiment = 'Mostly Positive';
+  } else if (counts.negative / analyzedCount >= 0.85 && counts.positive === 0) {
+    overallSentiment = 'Negative';
+  } else if (counts.negative / analyzedCount >= 0.6) {
+    overallSentiment = 'Mostly Negative';
+  }
+
+  const reviewWord = analyzedCount === 1 ? 'review' : 'reviews';
+  const summary = `Based on ${analyzedCount} customer ${reviewWord} for ${titleLabel}, the average rating is ${averageRating.toFixed(1)} out of 5 (${sentimentPercentages.positive}% positive, ${sentimentPercentages.neutral}% neutral, ${sentimentPercentages.negative}% negative).`;
+
+  let keyTakeaway = '';
+  if (overallSentiment.includes('Positive')) {
+    keyTakeaway =
+      counts.negative > 0
+        ? `Most shoppers rated ${titleLabel} favorably, though ${counts.negative} critical ${counts.negative === 1 ? 'review is' : 'reviews are'} worth checking before buying.`
+        : `Feedback for ${titleLabel} is strongly favorable across ${analyzedCount} ${reviewWord}.`;
+  } else if (overallSentiment.includes('Negative')) {
+    keyTakeaway = `Customers reported concerns with ${titleLabel}; review the lower-rated comments carefully before ordering.`;
+  } else {
+    keyTakeaway = `Shopper feedback for ${titleLabel} is mixed with both positive and critical ratings.`;
+  }
+
+  return {
+    productTitle: titleLabel,
+    analyzedCount,
+    averageRating,
+    overallSentiment,
+    sentimentCounts: counts,
+    sentimentPercentages,
+    summary,
+    keyTakeaway,
+    pros,
+    cons,
+    source: 'local',
+  };
+}
+
 /**
  * Ask Gemini to analyze genuine customer reviews for a product.
+ * Falls back cleanly to a deterministic real-review summary when running on static hosting
+ * (e.g., Netlify without /api/ai/reviews/analyze) or when the AI endpoint is unavailable.
  */
 export async function analyzeProductReviewsRequest({ productTitle, reviews }) {
-  const response = await fetch('/api/ai/reviews/analyze', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      productTitle,
-      reviews: reviews.map((r) => ({
-        rating: Number(r.rating),
-        comment: String(r.comment || ''),
-        userName: String(r.userName || ''),
-      })),
-    }),
-  });
-  return parseJsonResponse(response);
+  const safeReviews = Array.isArray(reviews) ? reviews : [];
+  if (safeReviews.length === 0) {
+    return analyzeReviewsLocally({ productTitle, reviews: [] });
+  }
+
+  if (!backendApiUnavailable) {
+    try {
+      const data = await fetchJsonWithTimeout(
+        '/api/ai/reviews/analyze',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            productTitle,
+            reviews: safeReviews.map((r) => ({
+              rating: Number(r.rating),
+              comment: String(r.comment || ''),
+              userName: String(r.userName || ''),
+            })),
+          }),
+        },
+        12000
+      );
+      if (data && typeof data === 'object' && data.sentimentCounts) {
+        return {
+          ...data,
+          productTitle: String(productTitle || '').trim(),
+          source: 'ai',
+        };
+      }
+    } catch (err) {
+      if (err?.isStaticHost || err?.status === 404 || err?.status === 405) {
+        backendApiUnavailable = true;
+      }
+      console.warn('[Reviews] Falling back to verified review summary:', err?.message || err);
+    }
+  }
+
+  return analyzeReviewsLocally({ productTitle, reviews: safeReviews });
 }
 
 /**

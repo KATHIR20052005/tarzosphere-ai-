@@ -116,7 +116,7 @@ service cloud.firestore {
           'id', 'title', 'price', 'image', 'category', 'quantity', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'title', 'price', 'image', 'category', 'rating', 'quantity', 'selectedColor', 'updatedAt'
+          'id', 'title', 'price', 'image', 'category', 'rating', 'quantity', 'selectedColor', 'selectedSize', 'updatedAt'
         ])
         && data.id is int
         && data.id > 0
@@ -134,6 +134,7 @@ service cloud.firestore {
         && data.category.size() <= 80
         && (!('rating' in data) || isValidRating(data.rating))
         && (!('selectedColor' in data) || (data.selectedColor is string && data.selectedColor.size() >= 1 && data.selectedColor.size() <= 40))
+        && (!('selectedSize' in data) || (data.selectedSize is string && data.selectedSize.size() >= 1 && data.selectedSize.size() <= 24))
         && data.quantity is int
         && data.quantity >= 1
         && data.quantity <= 99
@@ -200,7 +201,7 @@ service cloud.firestore {
     function isValidOrderLineItem(item) {
       return item is map
         && item.keys().hasAll(['id', 'title', 'price', 'image', 'category', 'quantity'])
-        && item.keys().hasOnly(['id', 'title', 'price', 'image', 'category', 'quantity', 'selectedColor'])
+        && item.keys().hasOnly(['id', 'title', 'price', 'image', 'category', 'quantity', 'selectedColor', 'selectedSize'])
         && item.id is int
         && item.id > 0
         && item.title is string
@@ -214,6 +215,7 @@ service cloud.firestore {
         && item.category.size() >= 1
         && item.category.size() <= 80
         && (!('selectedColor' in item) || (item.selectedColor is string && item.selectedColor.size() >= 1 && item.selectedColor.size() <= 40))
+        && (!('selectedSize' in item) || (item.selectedSize is string && item.selectedSize.size() >= 1 && item.selectedSize.size() <= 24))
         && item.quantity is int
         && item.quantity >= 1
         && item.quantity <= 99;
@@ -518,7 +520,7 @@ service cloud.firestore {
           && incoming().id == existing().id
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'title', 'price', 'image', 'category', 'rating', 'quantity', 'selectedColor', 'updatedAt'
+            'title', 'price', 'image', 'category', 'rating', 'quantity', 'selectedColor', 'selectedSize', 'updatedAt'
           ]);
 
         allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);

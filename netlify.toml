@@ -3,6 +3,11 @@
   publish = "dist"
   functions = "netlify/functions"
 
+[build.environment]
+  # Omit only the intentionally public Razorpay Key ID variables used for Checkout.
+  # Never omit RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET, or disable secrets scanning.
+  SECRETS_SCAN_OMIT_KEYS = "VITE_RAZORPAY_KEY_ID,RAZORPAY_KEY_ID"
+
 [functions]
   node_bundler = "esbuild"
 

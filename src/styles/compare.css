@@ -25,26 +25,26 @@
 }
 
 .compare-float-btn:hover {
-  color: var(--palette-navy);
-  border-color: var(--palette-teal);
+  color: var(--brand-blue);
+  border-color: var(--brand-blue);
   transform: translateY(-1px);
 }
 
 .compare-float-btn.active {
-  background-color: var(--palette-navy);
-  border-color: var(--palette-navy);
-  color: var(--palette-teal);
+  background-color: var(--brand-blue);
+  border-color: var(--brand-blue);
+  color: #FFFFFF;
 }
 
 /* PDP Compare toggle active state */
 .pdp-compare-btn.active {
-  background-color: var(--palette-navy);
-  border-color: var(--palette-navy);
-  color: #ffffff;
+  background-color: var(--brand-blue);
+  border-color: var(--brand-blue);
+  color: #FFFFFF;
 }
 
 .pdp-compare-btn.active svg {
-  color: var(--palette-teal);
+  color: var(--brand-yellow);
 }
 
 /* Floating Comparison Dock (Bottom-left, never overlaps Ask JR on bottom-right) */
@@ -58,11 +58,11 @@
   gap: 14px;
   padding: 8px 12px;
   max-width: calc(100vw - 180px);
-  background-color: var(--palette-midnight);
+  background-color: var(--footer-dark);
   color: #ffffff;
-  border: 1px solid rgba(20, 184, 166, 0.38);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.28);
+  border: 1px solid rgba(40, 116, 240, 0.55);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
   animation: compare-dock-in 180ms var(--ease-settle);
 }
 
@@ -182,17 +182,17 @@
 }
 
 .compare-bar-open-btn {
-  background-color: var(--palette-teal);
-  color: var(--palette-midnight);
-  border-color: var(--palette-teal);
+  background-color: var(--brand-yellow);
+  color: var(--text-primary);
+  border-color: var(--brand-yellow);
   min-height: 36px;
   padding: 6px 14px;
   white-space: nowrap;
 }
 
 .compare-bar-open-btn:hover:not(:disabled) {
-  background-color: #72cfcd;
-  border-color: #72cfcd;
+  background-color: var(--brand-yellow-hover);
+  border-color: var(--brand-yellow-hover);
 }
 
 .compare-label-mobile {
@@ -320,9 +320,9 @@
 }
 
 .compare-diff-toggle.active {
-  background-color: var(--accent-soft);
-  border-color: var(--palette-teal);
-  color: var(--palette-midnight);
+  background-color: var(--brand-blue-soft);
+  border-color: var(--brand-blue);
+  color: var(--brand-blue);
 }
 
 .compare-diff-check {
@@ -338,9 +338,9 @@
 }
 
 .compare-diff-toggle.active .compare-diff-check {
-  background-color: var(--palette-navy);
-  border-color: var(--palette-navy);
-  color: var(--palette-teal);
+  background-color: var(--brand-blue);
+  border-color: var(--brand-blue);
+  color: #FFFFFF;
 }
 
 .compare-close-btn {
@@ -602,12 +602,12 @@
 }
 
 .compare-row.is-diff .compare-attr-col {
-  background-color: #F0FDFA;
-  color: var(--palette-midnight);
+  background-color: var(--brand-blue-soft);
+  color: var(--text-primary);
 }
 
 .compare-row.is-diff .compare-value-cell:not(.compare-empty-cell) {
-  background-color: #F0FDFA;
+  background-color: var(--brand-blue-soft);
 }
 
 .compare-diff-note {
@@ -767,15 +767,15 @@
 
 @media (max-width: 640px) {
   .compare-float-btn {
-    top: 46px;
-    right: 8px;
-    width: 32px;
-    height: 32px;
+    top: 40px;
+    right: 6px;
+    width: 28px;
+    height: 28px;
   }
 
   .compare-float-btn svg {
-    width: 14px;
-    height: 14px;
+    width: 13px;
+    height: 13px;
   }
 
   .compare-bar {

@@ -181,7 +181,10 @@ export default function OrderSuccess() {
                   ? item.lineTotalInr
                   : convertUsdToInr(item.priceUsd ?? item.price) * item.quantity;
               return (
-                <div key={`${item.id}-${item.selectedColor || idx}`} className="checkout-mini-item">
+                <div
+                  key={`${item.id}-${item.selectedColor || ''}-${item.selectedSize || idx}`}
+                  className="checkout-mini-item"
+                >
                   <div className="checkout-mini-thumb">
                     <ProductImage src={item.image} alt={item.title} />
                   </div>
@@ -190,6 +193,7 @@ export default function OrderSuccess() {
                     <div className="checkout-mini-qty tabular-nums">
                       Qty: {item.quantity}
                       {item.selectedColor ? ` · ${item.selectedColor}` : ''}
+                      {item.selectedSize ? ` · Size: ${item.selectedSize}` : ''}
                     </div>
                   </div>
                   <div className="checkout-mini-price tabular-nums">{formatInr(lineTotalInr)}</div>

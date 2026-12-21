@@ -13,11 +13,15 @@ import { getClothingColorVariants } from '../services/productService';
 const GUEST_CART_KEY = 'shopease_cart';
 const CartContext = createContext(null);
 
-export function getCartItemKey(itemOrId, selectedColor = '') {
+export function getCartItemKey(itemOrId, selectedColor = '', selectedSize = '') {
   if (itemOrId && typeof itemOrId === 'object') {
-    return getCartItemDocId(itemOrId.id, itemOrId.selectedColor || '');
+    return getCartItemDocId(
+      itemOrId.id,
+      itemOrId.selectedColor || '',
+      itemOrId.selectedSize || ''
+    );
   }
-  return getCartItemDocId(itemOrId, selectedColor);
+  return getCartItemDocId(itemOrId, selectedColor, selectedSize);
 }
 
 function readGuestCart() {
@@ -102,14 +106,15 @@ export function CartProvider({ children }) {
     return items.findIndex((item) => Number(item.id) === Number(targetKeyOrId));
   };
 
-  const addToCart = (product, quantity = 1, selectedColor = '') => {
+  const addToCart = (product, quantity = 1, selectedColor = '', selectedSize = '') => {
     if (!product || !product.id) return;
     const safeQty = Math.max(1, Math.min(99, Math.round(Number(quantity) || 1)));
     const defaultVariants = getClothingColorVariants(product);
     const resolvedColor =
       (selectedColor || product.selectedColor || defaultVariants[0]?.name || '').trim();
+    const resolvedSize = String(selectedSize || product.selectedSize || '').trim().slice(0, 24);
 
-    const targetKey = getCartItemKey(product.id, resolvedColor);
+    const targetKey = getCartItemKey(product.id, resolvedColor, resolvedSize);
     const existing = cartItems.find((item) => getCartItemKey(item) === targetKey);
 
     const updatedItem = existing
@@ -123,6 +128,7 @@ export function CartProvider({ children }) {
           rating: product.rating,
           quantity: safeQty,
           ...(resolvedColor ? { selectedColor: resolvedColor } : {}),
+          ...(resolvedSize ? { selectedSize: resolvedSize } : {}),
         };
 
     setCartItems((prev) => {
@@ -141,9 +147,10 @@ export function CartProvider({ children }) {
       });
     }
 
-    const colorNote = resolvedColor ? ` (${resolvedColor})` : '';
+    const metaParts = [resolvedColor, resolvedSize ? `Size ${resolvedSize}` : ''].filter(Boolean);
+    const metaNote = metaParts.length > 0 ? ` (${metaParts.join(', ')})` : '';
     showToast(
-      `Added "${product.title.slice(0, 28)}${product.title.length > 28 ? '...' : ''}"${colorNote} to cart`,
+      `Added "${product.title.slice(0, 28)}${product.title.length > 28 ? '...' : ''}"${metaNote} to cart`,
       'success'
     );
   };
@@ -157,7 +164,12 @@ export function CartProvider({ children }) {
     setCartItems((prev) => prev.filter((item) => getCartItemKey(item) !== targetKey));
 
     if (user?.uid) {
-      deleteCartItem(user.uid, target.id, target.selectedColor || '').catch((err) => {
+      deleteCartItem(
+        user.uid,
+        target.id,
+        target.selectedColor || '',
+        target.selectedSize || ''
+      ).catch((err) => {
         console.error('Failed to remove cart item:', err);
       });
     }
@@ -247,9 +259,57 @@ export function CartProvider({ children }) {
     }
   };
 
-  const isInCart = (productId, selectedColor = '') => {
-    if (selectedColor) {
-      const targetKey = getCartItemKey(productId, selectedColor);
+  const changeCartItemSize = (targetKeyOrId, newSize) => {
+    const cleanSize = String(newSize || '').trim().slice(0, 24);
+    if (!cleanSize) return;
+    const idx = findItemIndex(cartItems, targetKeyOrId);
+    const target = idx >= 0 ? cartItems[idx] : null;
+    if (!target) return;
+
+    const oldKey = getCartItemKey(target);
+    const nextItem = { ...target, selectedSize: cleanSize };
+    const nextKey = getCartItemKey(nextItem);
+    if (oldKey === nextKey) return;
+
+    const existingTarget = cartItems.find((item) => getCartItemKey(item) === nextKey);
+    const mergedItem = existingTarget
+      ? {
+          ...existingTarget,
+          quantity: Math.min(99, (Number(existingTarget.quantity) || 1) + (Number(target.quantity) || 1)),
+        }
+      : nextItem;
+
+    setCartItems((prev) => {
+      const withoutOld = prev.filter((item) => getCartItemKey(item) !== oldKey);
+      const hasNext = withoutOld.some((item) => getCartItemKey(item) === nextKey);
+      if (hasNext) {
+        return withoutOld.map((item) =>
+          getCartItemKey(item) === nextKey ? mergedItem : item
+        );
+      }
+      return prev.map((item) => (getCartItemKey(item) === oldKey ? mergedItem : item));
+    });
+
+    if (user?.uid) {
+      upsertCartItem(user.uid, mergedItem).catch((err) => {
+        console.error('Failed to save updated cart size:', err);
+      });
+      deleteCartItem(
+        user.uid,
+        target.id,
+        target.selectedColor || '',
+        target.selectedSize || ''
+      ).catch((err) => {
+        console.error('Failed to remove previous cart size doc:', err);
+      });
+    }
+
+    showToast(`Updated size to ${cleanSize}`, 'success');
+  };
+
+  const isInCart = (productId, selectedColor = '', selectedSize = '') => {
+    if (selectedColor || selectedSize) {
+      const targetKey = getCartItemKey(productId, selectedColor, selectedSize);
       return cartItems.some((item) => getCartItemKey(item) === targetKey);
     }
     return cartItems.some((item) => Number(item.id) === Number(productId));
@@ -273,6 +333,7 @@ export function CartProvider({ children }) {
     increaseQuantity,
     decreaseQuantity,
     updateQuantity,
+    changeCartItemSize,
     clearCart,
     isInCart,
     totalItems,

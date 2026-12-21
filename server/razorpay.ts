@@ -14,7 +14,7 @@ export type PreferredPaymentMethod =
   | 'wallet';
 
 export const USD_TO_INR_RATE = 84;
-export const FREE_SHIPPING_THRESHOLD_INR = 1000;
+export const FREE_SHIPPING_THRESHOLD_INR = 2000;
 export const STANDARD_SHIPPING_FEE_INR = 30;
 
 const RAZORPAY_API_BASE = 'https://api.razorpay.com/v1';
@@ -31,6 +31,7 @@ export interface VerifiedLineItem {
   image: string;
   category: string;
   selectedColor?: string;
+  selectedSize?: string;
 }
 
 export interface PaymentOrderRecord {
@@ -125,17 +126,30 @@ function saveLedgerToDisk(): void {
   }
 }
 
+function cleanEnvSecret(raw: string | undefined): string {
+  return String(raw || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+}
+
 export function getRazorpayCredentials() {
-  const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
-  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
-  const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+  const keyId = cleanEnvSecret(process.env.RAZORPAY_KEY_ID);
+  const keySecret = cleanEnvSecret(process.env.RAZORPAY_KEY_SECRET);
+  const webhookSecret = cleanEnvSecret(process.env.RAZORPAY_WEBHOOK_SECRET);
   const isPlaceholder = (val: string) =>
     !val ||
     val.includes('your_test_key') ||
     val.includes('your_webhook_secret') ||
+    val.includes('YOUR_') ||
     val.includes('MY_');
 
-  const validKeyId = isPlaceholder(keyId) ? '' : keyId;
+  const rawValidKeyId = isPlaceholder(keyId) ? '' : keyId;
+  const hasValidKeyPrefix =
+    !rawValidKeyId ||
+    rawValidKeyId.startsWith('rzp_test_') ||
+    rawValidKeyId.startsWith('rzp_live_');
+  const validKeyId = hasValidKeyPrefix ? rawValidKeyId : '';
   const validKeySecret = isPlaceholder(keySecret) ? '' : keySecret;
   const validWebhookSecret = isPlaceholder(webhookSecret) ? '' : webhookSecret;
 
@@ -151,6 +165,7 @@ export function getRazorpayCredentials() {
     keySecret: validKeySecret,
     webhookSecret: validWebhookSecret,
     configured,
+    invalidKeyFormat: Boolean(rawValidKeyId && !hasValidKeyPrefix),
     webhookConfigured: Boolean(validWebhookSecret),
     mode,
   };
@@ -294,6 +309,7 @@ export interface RequestedCartLine {
   id: number | string;
   quantity: number;
   selectedColor?: string;
+  selectedSize?: string;
 }
 
 /**
@@ -395,6 +411,8 @@ export async function calculateTrustedOrderTotals(requestedItems: RequestedCartL
     const lineTotalInr = unitPriceInr * qty;
     const cleanColor =
       typeof line.selectedColor === 'string' ? line.selectedColor.trim().slice(0, 40) : '';
+    const cleanSize =
+      typeof line.selectedSize === 'string' ? line.selectedSize.trim().slice(0, 20) : '';
 
     verifiedItems.push({
       id: numericId,
@@ -406,6 +424,7 @@ export async function calculateTrustedOrderTotals(requestedItems: RequestedCartL
       image: String(baseProd?.image || customProd?.image || '').slice(0, 500),
       category: String(baseProd?.category || customProd?.category || 'general').slice(0, 80),
       ...(cleanColor ? { selectedColor: cleanColor } : {}),
+      ...(cleanSize ? { selectedSize: cleanSize } : {}),
     });
 
     subtotalInr += lineTotalInr;
@@ -479,10 +498,18 @@ export async function createRazorpayOrderApi(params: {
   };
 
   if (!res.ok || !payload?.id) {
-    const desc =
+    const rawDesc =
       payload?.error?.description ||
       `Razorpay Orders API returned status ${res.status}.`;
-    throw Object.assign(new Error(desc), { status: res.status === 401 ? 502 : 502 });
+    const isAuthError =
+      res.status === 401 || rawDesc.toLowerCase().includes('authentication failed');
+    const message = isAuthError
+      ? 'Razorpay authentication failed. Verify that RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Settings > Secrets belong to the same Razorpay account and mode (Test/Live), with no extra quotes or spaces. You can also place this order using Cash on Delivery.'
+      : rawDesc;
+    throw Object.assign(new Error(message), {
+      status: 502,
+      code: isAuthError ? 'RAZORPAY_AUTH_FAILED' : 'RAZORPAY_ORDER_FAILED',
+    });
   }
 
   return {
@@ -536,9 +563,14 @@ export async function fetchRazorpayPaymentApi(paymentId: string): Promise<Razorp
   };
 
   if (!res.ok || !payload?.id) {
+    const isAuthError = res.status === 401;
     throw Object.assign(
-      new Error(payload?.error?.description || 'Unable to verify payment status with Razorpay.'),
-      { status: 502 }
+      new Error(
+        isAuthError
+          ? 'Razorpay authentication failed while verifying payment. Please check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Settings > Secrets.'
+          : payload?.error?.description || 'Unable to verify payment status with Razorpay.'
+      ),
+      { status: 502, code: isAuthError ? 'RAZORPAY_AUTH_FAILED' : 'RAZORPAY_VERIFY_FAILED' }
     );
   }
 
@@ -576,9 +608,14 @@ export async function captureRazorpayPaymentApi(
   };
 
   if (!res.ok || !payload?.id) {
+    const isAuthError = res.status === 401;
     throw Object.assign(
-      new Error(payload?.error?.description || 'Unable to capture authorized payment.'),
-      { status: 502 }
+      new Error(
+        isAuthError
+          ? 'Razorpay authentication failed while capturing payment. Please check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Settings > Secrets.'
+          : payload?.error?.description || 'Unable to capture authorized payment.'
+      ),
+      { status: 502, code: isAuthError ? 'RAZORPAY_AUTH_FAILED' : 'RAZORPAY_CAPTURE_FAILED' }
     );
   }
 

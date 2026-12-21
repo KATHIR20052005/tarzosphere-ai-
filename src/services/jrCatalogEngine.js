@@ -1,4 +1,9 @@
-import { getAllProducts, formatInr } from './productService';
+import { getAllProducts, formatInr, getProductSizes } from './productService';
+import {
+  FREE_SHIPPING_THRESHOLD_INR,
+  STANDARD_SHIPPING_FEE_INR,
+  RETURN_WINDOW_DAYS,
+} from '../config/deliveryConfig';
 
 const USD_TO_INR_RATE = 84;
 
@@ -23,6 +28,14 @@ const TAMIL_TERM_MAP = [
   [/விலை|ரேட்/g, ' price '],
   [/கம்மி|குறைந்த/g, ' cheap '],
   [/நல்ல|சிறந்த/g, ' best '],
+  [/ரீபண்ட்|திரும்பப்?\s*பெற/g, ' refund '],
+  [/ரிட்டர்ன்|திருப்பி/g, ' return '],
+  [/ரத்து|கேன்சல்/g, ' cancel '],
+  [/டெலிவரி|விநியோகம்/g, ' delivery '],
+  [/கட்டணம்|சார்ஜ்/g, ' charge '],
+  [/பேமெண்ட்|பணம்/g, ' payment '],
+  [/ட்ராக்|நிலை/g, ' track '],
+  [/வாரண்டி|உத்தரவாதம்/g, ' warranty '],
 ];
 
 // Common spelling fixes + Tanglish shorthand
@@ -171,6 +184,28 @@ const STOP_WORDS = new Set([
   'ku', 'la', 'ah', 'nu', 'da', 'di', 'pa', 'laa', 'kku', 'irundhu', 'vara', 'varai',
   'epdi', 'eppadi', 'crt', 'panni', 'pannu', 'tha', 'thaa', 'kidaikuma', 'kidaikkuma',
   'chahiye', 'mujhe', 'dikhao', 'batao', 'kitna', 'hai', 'ka', 'ke', 'ki', 'se', 'tak',
+]);
+
+// Non-product English/Tanglish support, policy, and action words that MUST NEVER be fuzzy-corrected to brands (e.g. "apply" -> "apple")
+const PROTECTED_NON_PRODUCT_WORDS = new Set([
+  'apply', 'applying', 'applied', 'request', 'claim', 'process', 'procedure', 'steps',
+  'refund', 'refunds', 'refunded', 'return', 'returns', 'returned', 'returning',
+  'cancel', 'cancelled', 'canceled', 'cancellation', 'exchange', 'replace', 'replacement',
+  'damaged', 'broken', 'defective', 'wrong', 'missing', 'issue', 'problem', 'complaint',
+  'track', 'tracking', 'status', 'where', 'when', 'how', 'why', 'what', 'which',
+  'order', 'orders', 'ordered', 'ordering', 'delivery', 'deliver', 'delivered', 'deliveries',
+  'shipping', 'ship', 'shipped', 'dispatch', 'dispatched', 'courier', 'free', 'charge',
+  'charges', 'fee', 'fees', 'payment', 'payments', 'pay', 'paid', 'paying', 'upi', 'cod',
+  'cash', 'razorpay', 'card', 'cards', 'debit', 'credit', 'netbanking', 'wallet', 'wallets',
+  'bank', 'money', 'back', 'warranty', 'guarantee', 'policy', 'policies', 'support',
+  'contact', 'customer', 'care', 'service', 'help', 'helpdesk', 'email', 'phone', 'address',
+  'account', 'login', 'logout', 'signin', 'signup', 'password', 'change', 'update', 'edit',
+  'days', 'day', 'week', 'weeks', 'time', 'long', 'hours', 'size', 'sizes', 'small',
+  'medium', 'large', 'extra', 'fit', 'chart', 'pannurathu', 'panrathu', 'pannanum',
+  'pananum', 'pannalam', 'pannu', 'epdi', 'eppadi', 'epadi', 'kedaikum', 'kidaikum',
+  'varum', 'varuthu', 'poitu', 'mudiyuma', 'mudiyum', 'venam', 'vendaam', 'ilaya', 'illai',
+  'athu', 'ithu', 'ethu', 'ennoda', 'enakku', 'kku', 'la', 'tha', 'irundha', 'iruntha',
+  'thirumba', 'thara', 'vanga', 'vaanga', 'kudukka', 'kudukanum', 'aprm', 'appuram',
 ]);
 
 const CATEGORY_SYNONYMS = {
@@ -441,6 +476,7 @@ function correctSingleToken(token, vocab, vocabSet) {
     /^\d/.test(lower) ||
     /^₹/.test(lower) ||
     STOP_WORDS.has(lower) ||
+    PROTECTED_NON_PRODUCT_WORDS.has(lower) ||
     vocabSet.has(lower)
   ) {
     return { corrected: lower, changed: false };
@@ -521,6 +557,160 @@ function detectBrandsInText(normalizedText, products) {
   return Array.from(new Set(matched));
 }
 
+function extractRequestedSize(rawText) {
+  const text = String(rawText || '').trim();
+  const ukMatch = text.match(/\b(?:size\s*)?(uk\s*(?:[6-9]|1[0-2]))\b/i);
+  if (ukMatch) {
+    const digits = ukMatch[1].replace(/[^0-9]/g, '');
+    return `UK ${digits}`;
+  }
+  const explicitMatch = text.match(/\bsize\s*[:=-]?\s*(xs|s|m|l|xl|xxl|2xl)\b/i);
+  if (explicitMatch) {
+    const val = explicitMatch[1].toUpperCase();
+    return val === '2XL' ? 'XXL' : val;
+  }
+  const trailingMatch = text.match(/\b(xs|xl|xxl|2xl)\b/i);
+  if (trailingMatch) {
+    const val = trailingMatch[1].toUpperCase();
+    return val === '2XL' ? 'XXL' : val;
+  }
+  return '';
+}
+
+function detectSupportIntent(rawText) {
+  const low = String(rawText || '').toLowerCase();
+  if (
+    /\b(refund|refunds|money\s+back|return\s+policy|how\s+to\s+return|return\s+(?:my|an?|this)\s+order|apply\s+for\s+refund|cancel\s+(?:my|an?|this)?\s*order|cancellation|exchange\s+(?:my|an?|this)?\s*(?:order|item|product)|damaged\s+item|wrong\s+item|missing\s+item|replace\s+(?:my|an?|this)?\s*(?:order|item|product))\b/.test(low) ||
+    (/\b(refund|return|cancel|exchange|replace)\b/.test(low) && /\b(how|apply|eppadi|epdi|pannurathu|panrathu|pannanum|policy|days|process|steps|status|order)\b/.test(low))
+  ) {
+    return 'refund_return';
+  }
+  if (
+    /\b(free\s+delivery|free\s+shipping|delivery\s+charge|delivery\s+charges|delivery\s+fee|shipping\s+charge|shipping\s+charges|shipping\s+fee|delivery\s+time|how\s+long.*deliver|when\s+will.*deliver|delivery\s+policy|shipping\s+policy|delivery\s+cost)\b/.test(low) ||
+    (/\b(delivery|shipping)\b/.test(low) && /\b(evlo|evalo|cost|charge|fee|free|threshold|minimum|min|days|time|how|epdi|eppadi)\b/.test(low))
+  ) {
+    return 'delivery_shipping';
+  }
+  if (
+    /\b(track\s+(?:my\s+)?order|where\s+is\s+my\s+order|order\s+status|order\s+tracking|track\s+package|track\s+delivery)\b/.test(low)
+  ) {
+    return 'order_tracking';
+  }
+  if (
+    /\b(payment\s+(?:method|methods|option|options|failed|issue|error)|how\s+to\s+pay|cash\s+on\s+delivery|cod\s+available|razorpay|upi\s+available|gpay|phonepe|paytm|net\s*banking)\b/.test(low)
+  ) {
+    return 'payment_info';
+  }
+  if (
+    /\b(warranty|guarantee|contact\s+support|customer\s+(?:care|service|support)|help\s+desk|talk\s+to\s+support|complaint)\b/.test(low)
+  ) {
+    return 'warranty_support';
+  }
+  return null;
+}
+
+function buildSupportReply(supportIntent, originalQuery) {
+  const freeLabel = formatInr(FREE_SHIPPING_THRESHOLD_INR);
+  const feeLabel = formatInr(STANDARD_SHIPPING_FEE_INR);
+
+  const map = {
+    refund_return: {
+      reply:
+        `To apply for a refund or return on TARZOSPHERE AI: (1) Open My Orders and locate your order ID. ` +
+        `(2) Visit Contact Support with your order ID and reason (damaged, wrong item, or return). ` +
+        `Eligible orders qualify under our ${RETURN_WINDOW_DAYS}-day return window, and our care team reviews and processes verified refunds directly.`,
+      actionLinks: [
+        { label: 'My Orders', to: '/orders' },
+        { label: 'Contact Support', to: '/contact' },
+      ],
+      followUpSuggestions: [
+        'Track my order',
+        'What is the free delivery limit?',
+        'Payment methods available',
+      ],
+    },
+    delivery_shipping: {
+      reply:
+        `Standard delivery is FREE on all orders above ${freeLabel}. ` +
+        `For orders below ${freeLabel}, a flat ${feeLabel} delivery charge applies. ` +
+        `You can always track live dispatch updates from the Track Order page.`,
+      actionLinks: [
+        { label: 'View Cart', to: '/cart' },
+        { label: 'Track Order', to: '/track-order' },
+      ],
+      followUpSuggestions: [
+        'How to apply for refund',
+        'Payment methods available',
+        'I need mobile under 20000',
+      ],
+    },
+    order_tracking: {
+      reply:
+        `You can check live fulfillment status (Placed → Confirmed → Shipped → Delivered) anytime on the Track Order page or inside My Orders.`,
+      actionLinks: [
+        { label: 'Track Order', to: '/track-order' },
+        { label: 'My Orders', to: '/orders' },
+      ],
+      followUpSuggestions: [
+        'How to apply for refund',
+        'What is the free delivery limit?',
+        'Contact support',
+      ],
+    },
+    payment_info: {
+      reply:
+        `TARZOSPHERE AI supports UPI (GPay, PhonePe, Paytm), Credit & Debit Cards, Net Banking, and Wallets via secure Razorpay Checkout, plus Cash on Delivery (COD).`,
+      actionLinks: [
+        { label: 'Go to Cart', to: '/cart' },
+        { label: 'Browse Products', to: '/products' },
+      ],
+      followUpSuggestions: [
+        'What is the free delivery limit?',
+        'How to apply for refund',
+        'Track my order',
+      ],
+    },
+    warranty_support: {
+      reply:
+        `Every eligible order includes our ${RETURN_WINDOW_DAYS}-day return window, and product-specific warranty details appear on each product page. For help with an order, warranty claim, or replacement, reach out via Contact Support with your order ID.`,
+      actionLinks: [
+        { label: 'Contact Support', to: '/contact' },
+        { label: 'My Orders', to: '/orders' },
+      ],
+      followUpSuggestions: [
+        'How to apply for refund',
+        'Track my order',
+        'What is the free delivery limit?',
+      ],
+    },
+  };
+
+  const entry = map[supportIntent];
+  return {
+    reply: entry.reply,
+    originalQuery,
+    correctedQuery: originalQuery,
+    wasCorrected: false,
+    corrections: [],
+    matchType: 'exact',
+    supportIntent,
+    actionLinks: entry.actionLinks,
+    activeFilters: {
+      categories: [],
+      brands: [],
+      minPriceInr: null,
+      maxPriceInr: null,
+      minRating: null,
+      inStockOnly: false,
+      sortIntent: 'default',
+    },
+    assistantMode: 'live_catalog',
+    recommendedProductIds: [],
+    recommendedProducts: [],
+    followUpSuggestions: entry.followUpSuggestions,
+  };
+}
+
 function analyzeSingleQuery(rawQuery, products) {
   const originalQuery = String(rawQuery || '').trim();
   const normalizedRaw = normalizeInputText(originalQuery);
@@ -583,7 +773,11 @@ function analyzeSingleQuery(rawQuery, products) {
   const detectedCategories = Array.from(detectedCategorySet);
   const detectedBrands = detectBrandsInText(normalizedCorrected, products);
 
+  const requestedSize = extractRequestedSize(normalizedCorrected) || extractRequestedSize(originalQuery);
+  const supportIntent = detectSupportIntent(normalizedCorrected) || detectSupportIntent(normalizedRaw);
+
   const isGreeting =
+    !supportIntent &&
     /\b(who\s+are\s+you|your\s+name|hi|hello|hey|vanakkam|good\s+(?:morning|afternoon|evening))\b/.test(
       normalizedCorrected
     ) &&
@@ -595,6 +789,7 @@ function analyzeSingleQuery(rawQuery, products) {
     keywords.length === 0;
 
   const isRefinement =
+    !supportIntent &&
     detectedCategories.length === 0 &&
     (minPriceInr !== null ||
       maxPriceInr !== null ||
@@ -608,17 +803,19 @@ function analyzeSingleQuery(rawQuery, products) {
   return {
     originalQuery,
     correctedQuery,
-    wasCorrected: corrections.length > 0,
-    corrections,
+    wasCorrected: supportIntent ? false : corrections.length > 0,
+    corrections: supportIntent ? [] : corrections,
     keywords,
     detectedCategories,
     detectedBrands,
     minPriceInr,
     maxPriceInr,
     minRating,
+    requestedSize,
     inStockOnly,
     sortIntent,
     isCompareIntent,
+    supportIntent,
     isGreeting,
     isRefinement,
   };
@@ -794,6 +991,10 @@ export async function runLocalJrAssistant({ message, history = [] }) {
   const products = rawList.map(toJrProductShape);
   const current = analyzeSingleQuery(message, products);
 
+  if (current.supportIntent) {
+    return buildSupportReply(current.supportIntent, current.originalQuery);
+  }
+
   const carriedContext = [];
   let merged = { ...current };
 
@@ -875,7 +1076,21 @@ export async function runLocalJrAssistant({ message, history = [] }) {
 
   const { exactMatches, similarMatches } = rankProducts(merged, products);
   const matchType = exactMatches.length > 0 ? 'exact' : similarMatches.length > 0 ? 'similar' : 'none';
-  const displayProducts = (exactMatches.length > 0 ? exactMatches : similarMatches).slice(0, 4);
+  const displayProducts = (exactMatches.length > 0 ? exactMatches : similarMatches)
+    .slice(0, 4)
+    .map((p) => {
+      const sizes = getProductSizes(p);
+      const validRequested =
+        merged.requestedSize &&
+        sizes.some((s) => s.available && s.label.toLowerCase() === merged.requestedSize.toLowerCase())
+          ? sizes.find((s) => s.available && s.label.toLowerCase() === merged.requestedSize.toLowerCase()).label
+          : '';
+      return {
+        ...p,
+        ...(sizes.length > 0 ? { sizes } : {}),
+        ...(validRequested ? { requestedSize: validRequested } : {}),
+      };
+    });
 
   const carriedNote = carriedContext.length > 0 ? ` (keeping ${carriedContext.join(', ')})` : '';
   let reply = '';
@@ -889,8 +1104,9 @@ export async function runLocalJrAssistant({ message, history = [] }) {
       `Comparing ${summarize(a)} vs ${summarize(b)}: ` +
       `${cheaper.title} is ${formatInr(diff)} cheaper, and ${higherRated.title} has the higher rating (★ ${higherRated.rating.rate.toFixed(1)}).`;
   } else if (exactMatches.length > 0) {
+    const sizeNote = merged.requestedSize ? ` (Size ${merged.requestedSize})` : '';
     const topText = exactMatches.slice(0, 3).map(summarize).join('; ');
-    reply = `Found ${exactMatches.length} live ${exactMatches.length === 1 ? 'match' : 'matches'} for "${current.correctedQuery}"${carriedNote}: ${topText}.`;
+    reply = `Found ${exactMatches.length} live ${exactMatches.length === 1 ? 'match' : 'matches'} for "${current.correctedQuery}"${sizeNote}${carriedNote}: ${topText}.`;
   } else if (similarMatches.length > 0) {
     const filters = [];
     if (merged.maxPriceInr !== null) filters.push(`under ${formatInr(merged.maxPriceInr)}`);
@@ -903,7 +1119,7 @@ export async function runLocalJrAssistant({ message, history = [] }) {
       .map(summarize)
       .join('; ')}.`;
   } else {
-    reply = `I searched our live catalog for "${current.correctedQuery}"${carriedNote}, and we don't currently have a matching product available. Try searching for mobiles, laptops, groceries, fragrances, watches, or headphones.`;
+    reply = `I searched our live catalog for "${current.correctedQuery}"${carriedNote}, and we don't currently have a matching product available. Try searching for mobiles, laptops, groceries, fragrances, watches, or ask about refunds, delivery, or order tracking.`;
   }
 
   const cat = merged.detectedCategories[0];
@@ -913,7 +1129,7 @@ export async function runLocalJrAssistant({ message, history = [] }) {
         `Show ${cat.replace(/-/g, ' ')} with 4+ rating`,
         'Compare two products',
       ]
-    : ['I need mobile under 20000', 'Show me laptops', 'Find available headphones'];
+    : ['I need mobile under 20000', 'Show me laptops', 'How to apply for refund'];
 
   return {
     reply,
@@ -928,6 +1144,7 @@ export async function runLocalJrAssistant({ message, history = [] }) {
       minPriceInr: merged.minPriceInr,
       maxPriceInr: merged.maxPriceInr,
       minRating: merged.minRating,
+      requestedSize: merged.requestedSize || null,
       inStockOnly: merged.inStockOnly,
       sortIntent: merged.sortIntent,
     },

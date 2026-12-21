@@ -577,6 +577,7 @@ const createPaymentOrderSchema = z.object({
         id: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]),
         quantity: z.number().int().min(1).max(99),
         selectedColor: z.string().max(40).optional(),
+        selectedSize: z.string().max(24).optional(),
       })
     )
     .min(1, 'Your cart is empty.')
@@ -626,8 +627,10 @@ app.post(
     const creds = getRazorpayCredentials();
     if (!creds.configured) {
       return res.status(503).json({
-        error:
-          'Razorpay is not configured yet. Please add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Settings > Secrets to accept online payments.',
+        code: creds.invalidKeyFormat ? 'RAZORPAY_INVALID_KEY' : 'RAZORPAY_NOT_CONFIGURED',
+        error: creds.invalidKeyFormat
+          ? 'RAZORPAY_KEY_ID format is invalid. It should start with "rzp_test_" or "rzp_live_". Please update Settings > Secrets.'
+          : 'Razorpay is not configured yet. Please add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Settings > Secrets to accept online payments.',
       });
     }
 
@@ -771,10 +774,11 @@ app.post(
         reusedOrder: false,
       });
     } catch (err) {
-      const e = err as { status?: number; message?: string; isStockError?: boolean };
+      const e = err as { status?: number; code?: string; message?: string; isStockError?: boolean };
       console.error('Razorpay create-order error:', e?.message || err);
       return res.status(e?.status || 500).json({
         error: e?.message || 'Unable to initialize Razorpay payment right now.',
+        code: e?.code || '',
         isStockError: Boolean(e?.isStockError),
       });
     }
@@ -1028,6 +1032,24 @@ app.get(
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API endpoint not found.' });
 });
+
+// Ensure any unhandled or body-parser error inside /api/* returns JSON, never HTML
+app.use(
+  '/api',
+  (
+    err: { status?: number; statusCode?: number; message?: string },
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction
+  ) => {
+    const status = err?.status || err?.statusCode || 500;
+    const message =
+      status === 400
+        ? 'Malformed JSON request body.'
+        : 'Unexpected server error while processing your request.';
+    return res.status(status).json({ error: message });
+  }
+);
 
 async function startServer() {
   if (!isProduction) {

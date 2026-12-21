@@ -154,19 +154,29 @@ export default function OrderDetails() {
               {(order.items || []).map((item, idx) => {
                 const unitInr = convertUsdToInr(item.price);
                 const variantMedia = getProductVariantMedia(item, item.selectedColor);
-                const detailUrl = variantMedia.variant
-                  ? `/products/${item.id}?variant=${encodeURIComponent(
-                      variantMedia.variant.variantId
-                    )}&color=${encodeURIComponent(variantMedia.variant.colorName)}`
-                  : item.selectedColor
-                    ? `/products/${item.id}?color=${encodeURIComponent(item.selectedColor)}`
+                const queryParts = [];
+                if (variantMedia.variant) {
+                  queryParts.push(`variant=${encodeURIComponent(variantMedia.variant.variantId)}`);
+                  queryParts.push(`color=${encodeURIComponent(variantMedia.variant.colorName)}`);
+                } else if (item.selectedColor) {
+                  queryParts.push(`color=${encodeURIComponent(item.selectedColor)}`);
+                }
+                if (item.selectedSize) {
+                  queryParts.push(`size=${encodeURIComponent(item.selectedSize)}`);
+                }
+                const detailUrl =
+                  queryParts.length > 0
+                    ? `/products/${item.id}?${queryParts.join('&')}`
                     : `/products/${item.id}`;
 
                 return (
-                  <article key={`${item.id}-${item.selectedColor || idx}`} className="cart-item-card">
+                  <article
+                    key={`${item.id}-${item.selectedColor || ''}-${item.selectedSize || idx}`}
+                    className="cart-item-card"
+                  >
                     <Link to={detailUrl} className="cart-item-thumb">
                       <ProductImage
-                        key={`${item.id}__${item.selectedColor || idx}`}
+                        key={`${item.id}__${item.selectedColor || ''}__${item.selectedSize || idx}`}
                         src={variantMedia.src}
                         alt={
                           item.selectedColor
@@ -195,6 +205,11 @@ export default function OrderDetails() {
                             aria-hidden="true"
                           />
                           <span>Color: {item.selectedColor}</span>
+                        </div>
+                      )}
+                      {item.selectedSize && (
+                        <div className="cart-size-row">
+                          <span className="cart-size-badge">Size: {item.selectedSize}</span>
                         </div>
                       )}
                       <div className="cart-item-unit-price">

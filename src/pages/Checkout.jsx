@@ -24,7 +24,8 @@ import {
   getColorHex,
   getProductVariantMedia,
   FREE_SHIPPING_THRESHOLD_INR,
-  STANDARD_SHIPPING_FEE_INR,
+  calculateDeliveryChargeInr,
+  getRemainingForFreeDeliveryInr,
 } from '../services/productService';
 import {
   createOrder,
@@ -200,10 +201,8 @@ export default function Checkout() {
     (sum, item) => sum + convertUsdToInr(item.price) * item.quantity,
     0
   );
-  const deliveryChargeInr =
-    subtotalInr === 0 || subtotalInr >= FREE_SHIPPING_THRESHOLD_INR
-      ? 0
-      : STANDARD_SHIPPING_FEE_INR;
+  const deliveryChargeInr = calculateDeliveryChargeInr(subtotalInr);
+  const remainingForFreeInr = getRemainingForFreeDeliveryInr(subtotalInr);
   const discountInr = 0;
   const finalTotalInr = Math.max(0, subtotalInr + deliveryChargeInr - discountInr);
 
@@ -295,9 +294,9 @@ export default function Checkout() {
   const handleOnlineRazorpayFlow = async () => {
     if (!paymentConfig.configured) {
       const msg =
-        'Razorpay environment variables are not configured yet. Add RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and VITE_RAZORPAY_KEY_ID in Netlify Environment Variables (and redeploy) — or switch to Cash on Delivery to place your order now.';
+        'Online payment is not configured yet. Set your public VITE_RAZORPAY_KEY_ID and server-side Razorpay credentials in Netlify Environment Variables (and redeploy) — or switch to Cash on Delivery to place your order now.';
       setSubmitError(msg);
-      showToast('Configure Razorpay keys to pay online.', 'info');
+      showToast('Online payment setup pending.', 'info');
       return;
     }
 
@@ -607,11 +606,10 @@ export default function Checkout() {
                   <div className="alert-banner warning" role="status">
                     <AlertCircle size={18} aria-hidden="true" />
                     <span>
-                      <strong>Razorpay setup pending:</strong> Add{' '}
-                      <code>RAZORPAY_KEY_ID</code>, <code>RAZORPAY_KEY_SECRET</code>, and{' '}
-                      <code>VITE_RAZORPAY_KEY_ID</code> in Netlify Environment Variables (and
-                      redeploy) to enable UPI, Card, Net Banking, and Wallet payments. Cash on
-                      Delivery is available right now.
+                      <strong>Razorpay setup pending:</strong> Configure{' '}
+                      <code>VITE_RAZORPAY_KEY_ID</code> and your server-side Razorpay credentials
+                      in Netlify Environment Variables (and redeploy) to enable UPI, Card, Net
+                      Banking, and Wallet payments. Cash on Delivery is available right now.
                     </span>
                   </div>
                 )}
@@ -804,10 +802,9 @@ export default function Checkout() {
                     >
                       <AlertCircle size={18} aria-hidden="true" />
                       <span style={{ flex: 1, minWidth: '200px' }}>
-                        <strong>Online payment requires Razorpay configuration:</strong> Add{' '}
-                        <code>RAZORPAY_KEY_ID</code>, <code>RAZORPAY_KEY_SECRET</code>, and{' '}
-                        <code>VITE_RAZORPAY_KEY_ID</code> in{' '}
-                        <strong>Netlify Environment Variables</strong> and redeploy your site.
+                        <strong>Online payment requires Razorpay configuration:</strong> Configure{' '}
+                        <code>VITE_RAZORPAY_KEY_ID</code> and your server-side Razorpay credentials
+                        in <strong>Netlify Environment Variables</strong> and redeploy your site.
                       </span>
                       <button
                         type="button"
@@ -886,6 +883,7 @@ export default function Checkout() {
                           <div className="checkout-mini-qty tabular-nums">
                             Qty: {item.quantity}
                             {item.selectedColor ? ` · ${item.selectedColor}` : ''}
+                            {item.selectedSize ? ` · Size: ${item.selectedSize}` : ''}
                             {' · '}
                             {formatInr(convertUsdToInr(item.price))} each
                           </div>
@@ -921,6 +919,11 @@ export default function Checkout() {
                 </div>
 
                 <p className="summary-note">
+                  {remainingForFreeInr === 0
+                    ? `Free delivery applied (orders above ${formatInr(FREE_SHIPPING_THRESHOLD_INR)}).`
+                    : `Add ${formatInr(remainingForFreeInr)} more for free delivery (above ${formatInr(FREE_SHIPPING_THRESHOLD_INR)}).`}
+                </p>
+                <p className="summary-note" style={{ marginTop: '6px' }}>
                   Payment Method: {getPaymentMethodLabel(paymentType)}
                 </p>
                 {isOnlinePayment && (

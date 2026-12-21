@@ -37,6 +37,8 @@ export interface AnalyzedQuery {
   isSimilarIntent: boolean;
   isGreeting: boolean;
   isRefinement: boolean;
+  supportIntent: 'refund_return' | 'delivery_shipping' | 'order_tracking' | 'payment_info' | 'warranty_support' | null;
+  requestedSize: string;
   carriedContextSummary: string[];
   matchType: 'exact' | 'similar' | 'none';
   exactMatches: ServerProduct[];
@@ -107,7 +109,37 @@ const TAMIL_TERM_MAP: Array<[RegExp, string]> = [
   [/விலை|ரேட்/g, ' price '],
   [/கம்மி|குறைந்த/g, ' cheap '],
   [/நல்ல|சிறந்த/g, ' best '],
+  [/ரீபண்ட்|திரும்பப்?\s*பெற/g, ' refund '],
+  [/ரிட்டர்ன்|திருப்பி/g, ' return '],
+  [/ரத்து|கேன்சல்/g, ' cancel '],
+  [/டெலிவரி|விநியோகம்/g, ' delivery '],
+  [/கட்டணம்|சார்ஜ்/g, ' charge '],
+  [/பேமெண்ட்|பணம்/g, ' payment '],
+  [/ட்ராக்|நிலை/g, ' track '],
+  [/வாரண்டி|உத்தரவாதம்/g, ' warranty '],
 ];
+
+// Non-product English/Tanglish support, policy, and action words that MUST NEVER be fuzzy-corrected to brands (e.g. "apply" -> "apple")
+const PROTECTED_NON_PRODUCT_WORDS = new Set([
+  'apply', 'applying', 'applied', 'request', 'claim', 'process', 'procedure', 'steps',
+  'refund', 'refunds', 'refunded', 'return', 'returns', 'returned', 'returning',
+  'cancel', 'cancelled', 'canceled', 'cancellation', 'exchange', 'replace', 'replacement',
+  'damaged', 'broken', 'defective', 'wrong', 'missing', 'issue', 'problem', 'complaint',
+  'track', 'tracking', 'status', 'where', 'when', 'how', 'why', 'what', 'which',
+  'order', 'orders', 'ordered', 'ordering', 'delivery', 'deliver', 'delivered', 'deliveries',
+  'shipping', 'ship', 'shipped', 'dispatch', 'dispatched', 'courier', 'free', 'charge',
+  'charges', 'fee', 'fees', 'payment', 'payments', 'pay', 'paid', 'paying', 'upi', 'cod',
+  'cash', 'razorpay', 'card', 'cards', 'debit', 'credit', 'netbanking', 'wallet', 'wallets',
+  'bank', 'money', 'back', 'warranty', 'guarantee', 'policy', 'policies', 'support',
+  'contact', 'customer', 'care', 'service', 'help', 'helpdesk', 'email', 'phone', 'address',
+  'account', 'login', 'logout', 'signin', 'signup', 'password', 'change', 'update', 'edit',
+  'days', 'day', 'week', 'weeks', 'time', 'long', 'hours', 'size', 'sizes', 'small',
+  'medium', 'large', 'extra', 'fit', 'chart', 'pannurathu', 'panrathu', 'pannanum',
+  'pananum', 'pannalam', 'pannu', 'epdi', 'eppadi', 'epadi', 'kedaikum', 'kidaikum',
+  'varum', 'varuthu', 'poitu', 'mudiyuma', 'mudiyum', 'venam', 'vendaam', 'ilaya', 'illai',
+  'athu', 'ithu', 'ethu', 'ennoda', 'enakku', 'kku', 'la', 'tha', 'irundha', 'iruntha',
+  'thirumba', 'thara', 'vanga', 'vaanga', 'kudukka', 'kudukanum', 'aprm', 'appuram',
+]);
 
 const TANGLISH_SUPPRESSED_CORRECTIONS = new Set([
   'kulla', 'kula', 'ulla', 'ulley', 'mela', 'melae', 'kammi', 'kami', 'kuraivu',
@@ -505,12 +537,13 @@ function correctSingleToken(
     return { corrected: COMMON_INTENT_FIXES[lower], changed: true };
   }
 
-  // Keep numbers, decimals, currency strings, short tokens, STOP_WORDS, and already-valid words untouched
+  // Keep numbers, decimals, currency strings, short tokens, STOP_WORDS, protected policy/action words, and already-valid words untouched
   if (
     lower.length < 3 ||
     /^\d/.test(lower) ||
     /^₹/.test(lower) ||
     STOP_WORDS.has(lower) ||
+    PROTECTED_NON_PRODUCT_WORDS.has(lower) ||
     vocabSet.has(lower)
   ) {
     return { corrected: lower, changed: false };
@@ -900,6 +933,59 @@ function detectIsRefinement({
   return false;
 }
 
+function extractRequestedSizeServer(rawText: string): string {
+  const text = String(rawText || '').trim();
+  const ukMatch = text.match(/\b(?:size\s*)?(uk\s*(?:[6-9]|1[0-2]))\b/i);
+  if (ukMatch) {
+    return `UK ${ukMatch[1].replace(/[^0-9]/g, '')}`;
+  }
+  const explicitMatch = text.match(/\bsize\s*[:=-]?\s*(xs|s|m|l|xl|xxl|2xl)\b/i);
+  if (explicitMatch) {
+    const val = explicitMatch[1].toUpperCase();
+    return val === '2XL' ? 'XXL' : val;
+  }
+  const trailingMatch = text.match(/\b(xs|xl|xxl|2xl)\b/i);
+  if (trailingMatch) {
+    const val = trailingMatch[1].toUpperCase();
+    return val === '2XL' ? 'XXL' : val;
+  }
+  return '';
+}
+
+function detectSupportIntentServer(
+  rawText: string
+): AnalyzedQuery['supportIntent'] {
+  const low = String(rawText || '').toLowerCase();
+  if (
+    /\b(refund|refunds|money\s+back|return\s+policy|how\s+to\s+return|return\s+(?:my|an?|this)\s+order|apply\s+for\s+refund|cancel\s+(?:my|an?|this)?\s*order|cancellation|exchange\s+(?:my|an?|this)?\s*(?:order|item|product)|damaged\s+item|wrong\s+item|missing\s+item|replace\s+(?:my|an?|this)?\s*(?:order|item|product))\b/.test(low) ||
+    (/\b(refund|return|cancel|exchange|replace)\b/.test(low) && /\b(how|apply|eppadi|epdi|pannurathu|panrathu|pannanum|policy|days|process|steps|status|order)\b/.test(low))
+  ) {
+    return 'refund_return';
+  }
+  if (
+    /\b(free\s+delivery|free\s+shipping|delivery\s+charge|delivery\s+charges|delivery\s+fee|shipping\s+charge|shipping\s+charges|shipping\s+fee|delivery\s+time|how\s+long.*deliver|when\s+will.*deliver|delivery\s+policy|shipping\s+policy|delivery\s+cost)\b/.test(low) ||
+    (/\b(delivery|shipping)\b/.test(low) && /\b(evlo|evalo|cost|charge|fee|free|threshold|minimum|min|days|time|how|epdi|eppadi)\b/.test(low))
+  ) {
+    return 'delivery_shipping';
+  }
+  if (
+    /\b(track\s+(?:my\s+)?order|where\s+is\s+my\s+order|order\s+status|order\s+tracking|track\s+package|track\s+delivery)\b/.test(low)
+  ) {
+    return 'order_tracking';
+  }
+  if (
+    /\b(payment\s+(?:method|methods|option|options|failed|issue|error)|how\s+to\s+pay|cash\s+on\s+delivery|cod\s+available|razorpay|upi\s+available|gpay|phonepe|paytm|net\s*banking)\b/.test(low)
+  ) {
+    return 'payment_info';
+  }
+  if (
+    /\b(warranty|guarantee|contact\s+support|customer\s+(?:care|service|support)|help\s+desk|talk\s+to\s+support|complaint)\b/.test(low)
+  ) {
+    return 'warranty_support';
+  }
+  return null;
+}
+
 /**
  * Analyze a single standalone query against the live catalog.
  */
@@ -980,7 +1066,13 @@ export function analyzeCatalogQuery(rawQuery: string, products: ServerProduct[])
   const detectedCategories = Array.from(detectedCategorySet);
   const detectedBrands = detectBrandsInText(normalizedCorrected, products);
 
+  const supportIntent =
+    detectSupportIntentServer(normalizedCorrected) || detectSupportIntentServer(normalizedRaw);
+  const requestedSize =
+    extractRequestedSizeServer(normalizedCorrected) || extractRequestedSizeServer(originalQuery);
+
   const isGreeting =
+    !supportIntent &&
     /\b(who\s+are\s+you|your\s+name|hi|hello|hey|vanakkam|good\s+(?:morning|afternoon|evening)|help\s+me)\b/.test(
       normalizedCorrected
     ) &&
@@ -991,39 +1083,42 @@ export function analyzeCatalogQuery(rawQuery: string, products: ServerProduct[])
     minRating === null &&
     keywords.length === 0;
 
-  const isRefinement = detectIsRefinement({
-    normalizedCorrected,
-    keywords,
-    detectedCategories,
-    detectedBrands,
-    minPriceInr,
-    maxPriceInr,
-    minRating,
-    inStockOnly,
-    sortIntent,
-    isCompareIntent,
-  });
+  const isRefinement =
+    !supportIntent &&
+    detectIsRefinement({
+      normalizedCorrected,
+      keywords,
+      detectedCategories,
+      detectedBrands,
+      minPriceInr,
+      maxPriceInr,
+      minRating,
+      inStockOnly,
+      sortIntent,
+      isCompareIntent,
+    });
 
-  const ranked = isGreeting
-    ? {
-        exactMatches: [],
-        similarMatches: [],
-        cheapestInCategory: [],
-        topRatedInCategory: [],
-        categoryMatchCount: 0,
-      }
-    : rankAndScoreProducts({
-        products,
-        keywords,
-        detectedCategories,
-        detectedBrands,
-        minPriceInr,
-        maxPriceInr,
-        minRating,
-        inStockOnly,
-        sortIntent,
-        isCompareIntent,
-      });
+  const ranked =
+    isGreeting || supportIntent
+      ? {
+          exactMatches: [],
+          similarMatches: [],
+          cheapestInCategory: [],
+          topRatedInCategory: [],
+          categoryMatchCount: 0,
+        }
+      : rankAndScoreProducts({
+          products,
+          keywords,
+          detectedCategories,
+          detectedBrands,
+          minPriceInr,
+          maxPriceInr,
+          minRating,
+          inStockOnly,
+          sortIntent,
+          isCompareIntent,
+        });
 
   const matchType: AnalyzedQuery['matchType'] =
     ranked.exactMatches.length > 0
@@ -1034,9 +1129,9 @@ export function analyzeCatalogQuery(rawQuery: string, products: ServerProduct[])
 
   return {
     originalQuery,
-    correctedQuery,
-    wasCorrected,
-    corrections,
+    correctedQuery: supportIntent ? originalQuery : correctedQuery,
+    wasCorrected: supportIntent ? false : wasCorrected,
+    corrections: supportIntent ? [] : corrections,
     keywords,
     detectedCategories,
     detectedBrands,
@@ -1049,6 +1144,8 @@ export function analyzeCatalogQuery(rawQuery: string, products: ServerProduct[])
     isSimilarIntent,
     isGreeting,
     isRefinement,
+    supportIntent,
+    requestedSize,
     carriedContextSummary: [],
     matchType,
     exactMatches: ranked.exactMatches,
@@ -1079,7 +1176,7 @@ export function analyzeConversationQuery(
   products: ServerProduct[]
 ): AnalyzedQuery {
   const current = analyzeCatalogQuery(rawMessage, products);
-  if (current.isGreeting || !current.isRefinement) {
+  if (current.isGreeting || current.supportIntent || !current.isRefinement) {
     return current;
   }
 

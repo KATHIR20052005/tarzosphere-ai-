@@ -7,6 +7,19 @@ import {
   fetchStockAdjustments,
   applyStockAdjustmentToProduct,
 } from './stockService';
+import {
+  FREE_SHIPPING_THRESHOLD_INR,
+  STANDARD_SHIPPING_FEE_INR,
+  calculateDeliveryChargeInr,
+  getRemainingForFreeDeliveryInr,
+} from '../config/deliveryConfig';
+
+export {
+  FREE_SHIPPING_THRESHOLD_INR,
+  STANDARD_SHIPPING_FEE_INR,
+  calculateDeliveryChargeInr,
+  getRemainingForFreeDeliveryInr,
+};
 
 const BASE_URL = 'https://dummyjson.com';
 const VARIANT_SELECTION_STORAGE_KEY = 'shopease_selected_variants';
@@ -271,8 +284,74 @@ export function formatCategoryName(category) {
 }
 
 export const USD_TO_INR_RATE = 84;
-export const FREE_SHIPPING_THRESHOLD_INR = 1000;
-export const STANDARD_SHIPPING_FEE_INR = 30;
+
+const APPAREL_SIZE_CATEGORIES = new Set(['mens-shirts', 'tops', 'womens-dresses']);
+const FOOTWEAR_SIZE_CATEGORIES = new Set(['mens-shoes', 'womens-shoes']);
+const DEFAULT_APPAREL_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
+const DEFAULT_FOOTWEAR_SIZES = ['UK 6', 'UK 7', 'UK 8', 'UK 9', 'UK 10', 'UK 11'];
+
+/**
+ * Return structured available sizes for size-based products (apparel/footwear or explicit product.sizes).
+ * Returns [] for non-size categories (smartphones, laptops, groceries, fragrances, furniture, etc.).
+ */
+export function getProductSizes(product) {
+  if (!product) return [];
+
+  if (Array.isArray(product.sizes) && product.sizes.length > 0) {
+    return product.sizes
+      .map((entry) => {
+        if (typeof entry === 'string') {
+          const label = entry.trim();
+          return label ? { label, available: true } : null;
+        }
+        if (entry && typeof entry === 'object') {
+          const label = String(entry.label || entry.size || entry.value || '').trim();
+          if (!label) return null;
+          const stockNum = entry.stock !== undefined ? Number(entry.stock) : undefined;
+          const available =
+            entry.available === false || (stockNum !== undefined && stockNum <= 0)
+              ? false
+              : true;
+          return { label, available };
+        }
+        return null;
+      })
+      .filter(Boolean);
+  }
+
+  const category = String(product.category || '').trim().toLowerCase();
+  const stockCount =
+    product.stockCount !== undefined
+      ? Math.max(0, Math.round(Number(product.stockCount) || 0))
+      : product.stock !== undefined
+        ? Math.max(0, Math.round(Number(product.stock) || 0))
+        : 10;
+
+  const isOut = product.inStock === false || stockCount <= 0;
+
+  if (APPAREL_SIZE_CATEGORIES.has(category)) {
+    return DEFAULT_APPAREL_SIZES.map((label) => ({
+      label,
+      available: !isOut,
+    }));
+  }
+
+  if (FOOTWEAR_SIZE_CATEGORIES.has(category)) {
+    return DEFAULT_FOOTWEAR_SIZES.map((label) => ({
+      label,
+      available: !isOut,
+    }));
+  }
+
+  return [];
+}
+
+/**
+ * Whether the product requires selecting a size before adding to cart.
+ */
+export function requiresSizeSelection(product) {
+  return getProductSizes(product).length > 0;
+}
 
 /**
  * Convert API USD price to rounded INR amount.

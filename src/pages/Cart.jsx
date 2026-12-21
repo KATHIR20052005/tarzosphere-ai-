@@ -15,8 +15,10 @@ import {
   formatInr,
   getColorHex,
   getProductVariantMedia,
+  getProductSizes,
   FREE_SHIPPING_THRESHOLD_INR,
-  STANDARD_SHIPPING_FEE_INR,
+  calculateDeliveryChargeInr,
+  getRemainingForFreeDeliveryInr,
 } from '../services/productService';
 import ProductImage from '../components/ProductImage';
 
@@ -26,6 +28,7 @@ export default function Cart() {
     totalItems,
     increaseQuantity,
     decreaseQuantity,
+    changeCartItemSize,
     removeFromCart,
     clearCart,
   } = useCart();
@@ -35,10 +38,12 @@ export default function Cart() {
     0
   );
 
-  const deliveryChargeInr =
-    subtotalInr === 0 || subtotalInr >= FREE_SHIPPING_THRESHOLD_INR
-      ? 0
-      : STANDARD_SHIPPING_FEE_INR;
+  const deliveryChargeInr = calculateDeliveryChargeInr(subtotalInr);
+  const remainingForFreeInr = getRemainingForFreeDeliveryInr(subtotalInr);
+  const freeProgressPct = Math.min(
+    100,
+    Math.round((subtotalInr / FREE_SHIPPING_THRESHOLD_INR) * 100)
+  );
   const orderTotalInr = subtotalInr + deliveryChargeInr;
 
   return (
@@ -87,12 +92,20 @@ export default function Cart() {
                     const unitInr = convertUsdToInr(item.price);
                     const itemKey = getCartItemKey(item);
                     const variantMedia = getProductVariantMedia(item, item.selectedColor);
-                    const detailUrl = variantMedia.variant
-                      ? `/products/${item.id}?variant=${encodeURIComponent(
-                          variantMedia.variant.variantId
-                        )}&color=${encodeURIComponent(variantMedia.variant.colorName)}`
-                      : item.selectedColor
-                        ? `/products/${item.id}?color=${encodeURIComponent(item.selectedColor)}`
+                    const sizeOptions = getProductSizes(item);
+                    const queryParts = [];
+                    if (variantMedia.variant) {
+                      queryParts.push(`variant=${encodeURIComponent(variantMedia.variant.variantId)}`);
+                      queryParts.push(`color=${encodeURIComponent(variantMedia.variant.colorName)}`);
+                    } else if (item.selectedColor) {
+                      queryParts.push(`color=${encodeURIComponent(item.selectedColor)}`);
+                    }
+                    if (item.selectedSize) {
+                      queryParts.push(`size=${encodeURIComponent(item.selectedSize)}`);
+                    }
+                    const detailUrl =
+                      queryParts.length > 0
+                        ? `/products/${item.id}?${queryParts.join('&')}`
                         : `/products/${item.id}`;
 
                     return (
@@ -128,6 +141,39 @@ export default function Cart() {
                                 aria-hidden="true"
                               />
                               <span>Color: {item.selectedColor}</span>
+                            </div>
+                          )}
+                          {(sizeOptions.length > 0 || item.selectedSize) && (
+                            <div className="cart-size-row">
+                              {sizeOptions.length > 0 ? (
+                                <label className="cart-size-label">
+                                  <span>Size:</span>
+                                  <select
+                                    className="cart-size-select"
+                                    value={item.selectedSize || ''}
+                                    aria-label={`Change size for ${item.title}`}
+                                    onChange={(e) => changeCartItemSize(itemKey, e.target.value)}
+                                  >
+                                    {!item.selectedSize && (
+                                      <option value="" disabled>
+                                        Select size
+                                      </option>
+                                    )}
+                                    {sizeOptions.map((opt) => (
+                                      <option
+                                        key={opt.label}
+                                        value={opt.label}
+                                        disabled={!opt.available}
+                                      >
+                                        {opt.label}
+                                        {!opt.available ? ' (Out of stock)' : ''}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              ) : (
+                                <span className="cart-size-badge">Size: {item.selectedSize}</span>
+                              )}
                             </div>
                           )}
                           <div className="cart-item-unit-price">
@@ -224,11 +270,19 @@ export default function Cart() {
                   <ArrowRight size={17} aria-hidden="true" />
                 </Link>
 
-                {subtotalInr < FREE_SHIPPING_THRESHOLD_INR && (
+                <div className="free-delivery-meter" role="status" aria-live="polite">
+                  <div className="free-delivery-meter-bar">
+                    <div
+                      className={`free-delivery-meter-fill ${remainingForFreeInr === 0 ? 'unlocked' : ''}`}
+                      style={{ width: `${freeProgressPct}%` }}
+                    />
+                  </div>
                   <p className="summary-note">
-                    Add {formatInr(FREE_SHIPPING_THRESHOLD_INR - subtotalInr)} more for free delivery.
+                    {remainingForFreeInr === 0
+                      ? `Free delivery unlocked on your order (above ${formatInr(FREE_SHIPPING_THRESHOLD_INR)})!`
+                      : `Add ${formatInr(remainingForFreeInr)} more to qualify for free delivery (orders above ${formatInr(FREE_SHIPPING_THRESHOLD_INR)}).`}
                   </p>
-                )}
+                </div>
               </aside>
             </div>
           )}

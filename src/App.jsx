@@ -8,6 +8,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import ProtectedRoute from './components/ProtectedRoute';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import MobileBottomNav from './components/MobileBottomNav';
 import Toast from './components/Toast';
 import AiChatWidget from './components/AiChatWidget';
 import CompareBar from './components/CompareBar';
@@ -130,6 +131,7 @@ export default function App() {
                     </Routes>
                   </main>
                   <Footer />
+                  <MobileBottomNav />
                   <CompareBar />
                   <CompareModal />
                   <AiChatWidget />
