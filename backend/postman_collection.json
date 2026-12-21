@@ -1,0 +1,237 @@
+{
+  "info": {
+    "name": "Tarzo's Hub AI — Spring Boot REST API",
+    "description": "Complete Postman collection for Auth, Catalog, Cart, Wishlist, Orders, Reviews, Browsing History, AI features, and Admin endpoints.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "jwtToken", "value": "" },
+    { "key": "adminJwtToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register Customer",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Asha Verma\",\n  \"email\": \"asha@example.com\",\n  \"password\": \"StrongPass123!\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"asha@example.com\",\n  \"password\": \"StrongPass123!\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Catalog",
+      "item": [
+        { "name": "Health Check", "request": { "method": "GET", "url": "{{baseUrl}}/api/health" } },
+        { "name": "List / Search Products", "request": { "method": "GET", "url": "{{baseUrl}}/api/products?query=jacket&maxPrice=100" } },
+        { "name": "Get Product by ID", "request": { "method": "GET", "url": "{{baseUrl}}/api/products/1" } },
+        { "name": "List Categories", "request": { "method": "GET", "url": "{{baseUrl}}/api/categories" } }
+      ]
+    },
+    {
+      "name": "Cart, Wishlist & Orders",
+      "item": [
+        {
+          "name": "Get Cart",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/api/cart"
+          }
+        },
+        {
+          "name": "Add Cart Item",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{jwtToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"productId\": 1,\n  \"variantColor\": \"Deep Navy\",\n  \"quantity\": 1\n}" },
+            "url": "{{baseUrl}}/api/cart/items"
+          }
+        },
+        {
+          "name": "Add Wishlist Item",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/api/wishlist/1"
+          }
+        },
+        {
+          "name": "Place Order",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{jwtToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Asha Verma\",\n  \"email\": \"asha@example.com\",\n  \"phone\": \"9876543210\",\n  \"address\": \"42 MG Road\",\n  \"city\": \"Bengaluru\",\n  \"state\": \"Karnataka\",\n  \"pincode\": \"560001\",\n  \"paymentMethod\": \"COD\"\n}"
+            },
+            "url": "{{baseUrl}}/api/orders"
+          }
+        },
+        {
+          "name": "My Orders",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/api/orders"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reviews & History",
+      "item": [
+        { "name": "Get Product Reviews", "request": { "method": "GET", "url": "{{baseUrl}}/api/reviews/product/1" } },
+        {
+          "name": "Add Product Review",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{jwtToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"rating\": 5,\n  \"comment\": \"Great fabric quality and accurate color.\"\n}" },
+            "url": "{{baseUrl}}/api/reviews/product/1"
+          }
+        },
+        {
+          "name": "Record Browsing History",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/api/history/1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI Features",
+      "item": [
+        {
+          "name": "AI Shopping Assistant Chat",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"message\": \"Recommend an everyday backpack in stock.\"\n}" },
+            "url": "{{baseUrl}}/api/ai/chat"
+          }
+        },
+        {
+          "name": "AI Smart Search",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"query\": \"lightweight jacket under 5000 INR\"\n}" },
+            "url": "{{baseUrl}}/api/ai/search"
+          }
+        },
+        {
+          "name": "AI Review Analyzer",
+          "request": { "method": "POST", "url": "{{baseUrl}}/api/ai/reviews/analyze?productId=1" }
+        },
+        {
+          "name": "Smart Recommendations",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"currentProductId\": 1,\n  \"browsingHistoryIds\": [1, 2],\n  \"wishlistIds\": [3],\n  \"purchasedIds\": []\n}" },
+            "url": "{{baseUrl}}/api/recommendations"
+          }
+        },
+        {
+          "name": "AI Description Generator (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{adminJwtToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productName\": \"Tarzo Wireless ANC Headphones\",\n  \"category\": \"Electronics\",\n  \"specifications\": \"40h battery, Bluetooth 5.3, matte navy, USB-C fast charging\"\n}"
+            },
+            "url": "{{baseUrl}}/api/ai/generate-description"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin",
+      "item": [
+        {
+          "name": "Create Category",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{adminJwtToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Smart Watches\",\n  \"description\": \"Connected wearables\"\n}" },
+            "url": "{{baseUrl}}/api/admin/categories"
+          }
+        },
+        {
+          "name": "Create Product",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{adminJwtToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Tarzo Wireless ANC Headphones\",\n  \"description\": \"Over-ear Bluetooth 5.3 headphones with 40-hour battery life.\",\n  \"seoTitle\": \"Tarzo Wireless ANC Headphones | 40h Battery\",\n  \"price\": 59.99,\n  \"stockCount\": 25,\n  \"imageUrl\": \"https://example.com/headphones.jpg\",\n  \"categoryId\": 3\n}"
+            },
+            "url": "{{baseUrl}}/api/admin/products"
+          }
+        },
+        {
+          "name": "All Orders",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminJwtToken}}" }],
+            "url": "{{baseUrl}}/api/admin/orders"
+          }
+        },
+        {
+          "name": "Update Order Status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{adminJwtToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"SHIPPED\"\n}" },
+            "url": "{{baseUrl}}/api/admin/orders/TH-12345678/status"
+          }
+        }
+      ]
+    }
+  ]
+}

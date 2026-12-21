@@ -1,0 +1,482 @@
+import { useState, useEffect } from 'react';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
+import {
+  Star,
+  Heart,
+  ShoppingBag,
+  Minus,
+  Plus,
+  Truck,
+  ShieldCheck,
+  ArrowLeft,
+  AlertCircle,
+  Sparkles,
+  ArrowLeftRight,
+} from 'lucide-react';
+import {
+  getProductById,
+  getProductsByCategory,
+  formatCategoryName,
+  formatPrice,
+  getClothingColorVariants,
+  getPersistedVariantForProduct,
+  persistVariantSelection,
+  resolveProductVariant,
+  getProductVariantMedia,
+} from '../services/productService';
+import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
+import { useWishlist } from '../context/WishlistContext';
+import { useCompare } from '../context/CompareContext';
+import { recordProductView } from '../services/historyService';
+import ProductImage from '../components/ProductImage';
+import ProductGrid from '../components/ProductGrid';
+import ProductReviewsSection from '../components/ProductReviewsSection';
+import SmartRecommendations from '../components/SmartRecommendations';
+import Loader from '../components/Loader';
+
+export default function ProductDetails() {
+  const { id } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedVariant = searchParams.get('variant') || '';
+  const requestedColor = searchParams.get('color') || '';
+
+  const { user } = useAuth();
+  const { addToCart } = useCart();
+  const { toggleWishlist, isInWishlist } = useWishlist();
+  const { toggleCompare, isInCompare } = useCompare();
+
+  const [product, setProduct] = useState(null);
+  const [relatedProducts, setRelatedProducts] = useState([]);
+  const [quantity, setQuantity] = useState(1);
+  const [selectedVariantId, setSelectedVariantId] = useState('');
+  const [activeImageId, setActiveImageId] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+
+    async function fetchDetails() {
+      setLoading(true);
+      setError('');
+      setQuantity(1);
+      setSelectedVariantId('');
+      setActiveImageId('');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      try {
+        const productData = await getProductById(id);
+        if (!active) return;
+        setProduct(productData);
+        recordProductView(productData, user?.uid || null);
+
+        const variants = getClothingColorVariants(productData);
+        if (variants.length > 0) {
+          const initialVariant =
+            (requestedVariant && resolveProductVariant(productData, requestedVariant)) ||
+            (requestedColor && resolveProductVariant(productData, requestedColor)) ||
+            getPersistedVariantForProduct(productData) ||
+            variants[0];
+
+          setSelectedVariantId(initialVariant.variantId);
+          setActiveImageId(initialVariant.images?.[0]?.imageId || '');
+          persistVariantSelection(productData.id, initialVariant.variantId);
+        } else {
+          setSelectedVariantId('');
+          setActiveImageId('');
+        }
+
+        const categoryItems = await getProductsByCategory(productData.category);
+        if (!active) return;
+
+        const related = categoryItems
+          .filter((item) => item.id !== productData.id)
+          .slice(0, 4);
+        setRelatedProducts(related);
+      } catch (err) {
+        if (active) {
+          setError(err.message || 'Unable to load product details.');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    }
+
+    fetchDetails();
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  // Keep variant selection synchronized if URL query parameters change on the same product
+  useEffect(() => {
+    if (!product || Number(product.id) !== Number(id)) return;
+    const variants = getClothingColorVariants(product);
+    if (variants.length === 0) return;
+
+    const matched =
+      (requestedVariant && resolveProductVariant(product, requestedVariant)) ||
+      (requestedColor && resolveProductVariant(product, requestedColor));
+
+    if (matched && matched.variantId !== selectedVariantId) {
+      setSelectedVariantId(matched.variantId);
+      setActiveImageId(matched.images?.[0]?.imageId || '');
+      persistVariantSelection(product.id, matched.variantId);
+    }
+  }, [product, id, requestedVariant, requestedColor, selectedVariantId]);
+
+  const handleSelectVariant = (variant) => {
+    if (!product || !variant || Number(variant.productId) !== Number(product.id)) {
+      return;
+    }
+
+    setSelectedVariantId(variant.variantId);
+    setActiveImageId(variant.images?.[0]?.imageId || '');
+    persistVariantSelection(product.id, variant.variantId);
+
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('variant', variant.variantId);
+    nextParams.set('color', variant.colorName);
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  if (loading) {
+    return (
+      <section className="section">
+        <div className="container">
+          <Loader count={4} />
+        </div>
+      </section>
+    );
+  }
+
+  if (error || !product) {
+    return (
+      <section className="section">
+        <div className="container">
+          <div className="state-box" role="alert">
+            <div className="state-icon">
+              <AlertCircle size={24} />
+            </div>
+            <h1 className="state-title">Product Unavailable</h1>
+            <p className="state-message">
+              {error || 'We could not find the requested product.'}
+            </p>
+            <Link to="/products" className="btn btn-primary">
+              <ArrowLeft size={16} aria-hidden="true" />
+              <span>Back to Products</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const colorVariants = getClothingColorVariants(product);
+  const resolvedVariant =
+    colorVariants.length > 0
+      ? resolveProductVariant(product, selectedVariantId) || colorVariants[0]
+      : null;
+
+  const selectedColor = resolvedVariant?.colorName || '';
+  const variantMedia = getProductVariantMedia(
+    product,
+    resolvedVariant?.variantId || selectedColor,
+    activeImageId
+  );
+
+  const wishlisted = isInWishlist(product.id);
+  const compared = isInCompare(product.id);
+  const activePrice = resolvedVariant?.price ?? product.price;
+  const isVariantInStock = resolvedVariant
+    ? resolvedVariant.inStock !== false
+    : product.inStock !== false;
+  const stockCount = resolvedVariant ? resolvedVariant.stockCount : product.stockCount ?? 15;
+  const ratingValue = product.rating?.rate ?? 0;
+  const ratingCount = product.rating?.count ?? 0;
+  const roundedStars = Math.round(ratingValue);
+
+  return (
+    <>
+      <div className="page-header">
+        <div className="container">
+          <nav className="breadcrumb" aria-label="Breadcrumb">
+            <Link to="/">Home</Link>
+            <span aria-hidden="true">/</span>
+            <Link to="/products">Products</Link>
+            <span aria-hidden="true">/</span>
+            <Link to={`/products?category=${encodeURIComponent(product.category)}`}>
+              {formatCategoryName(product.category)}
+            </Link>
+            <span aria-hidden="true">/</span>
+            <span>Item #{product.id}</span>
+          </nav>
+        </div>
+      </div>
+
+      <section className="section">
+        <div className="container">
+          <div className="pdp-grid">
+            <div className="pdp-gallery-wrap">
+              <div className="pdp-gallery">
+                <ProductImage
+                  key={`${product.id}__${resolvedVariant?.variantId || 'default'}__${
+                    variantMedia.activeImageId || 'main'
+                  }`}
+                  src={variantMedia.src}
+                  alt={selectedColor ? `${product.title} — ${selectedColor}` : product.title}
+                  missingColorLabel={variantMedia.missingColorLabel}
+                  missingColorHex={resolvedVariant?.colorHex || ''}
+                />
+              </div>
+
+              {variantMedia.images.length > 1 && (
+                <div
+                  className="pdp-thumbs"
+                  role="tablist"
+                  aria-label={`Product views for ${selectedColor || product.title}`}
+                >
+                  {variantMedia.images.map((img) => {
+                    const isActiveThumb = img.imageId === variantMedia.activeImageId;
+                    return (
+                      <button
+                        key={img.imageId}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActiveThumb}
+                        aria-label={img.label || 'Product angle'}
+                        className={`pdp-thumb-btn ${isActiveThumb ? 'active' : ''}`}
+                        onClick={() => setActiveImageId(img.imageId)}
+                      >
+                        <img
+                          src={img.url}
+                          alt={`${product.title} — ${img.label || selectedColor}`}
+                          referrerPolicy="no-referrer"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="pdp-purchase-module">
+              <span className="pdp-category">
+                {formatCategoryName(product.category)}
+                {product.brand ? ` · ${product.brand}` : ''}
+              </span>
+              <h1 className="pdp-title">{product.title}</h1>
+
+              <div className="pdp-rating-row">
+                <div className="stars-row" aria-label={`Rated ${ratingValue} out of 5 stars`}>
+                  {[1, 2, 3, 4, 5].map((starNum) => (
+                    <Star
+                      key={starNum}
+                      size={16}
+                      className={starNum <= roundedStars ? 'star-icon-filled' : ''}
+                      color={starNum <= roundedStars ? '#d97706' : '#cbd5e1'}
+                      fill={starNum <= roundedStars ? '#d97706' : 'none'}
+                      aria-hidden="true"
+                    />
+                  ))}
+                </div>
+                <span className="tabular-nums">
+                  <strong>{ratingValue.toFixed(1)}</strong> · {ratingCount} reviews
+                </span>
+                <button
+                  type="button"
+                  className="pdp-ai-jump-link"
+                  onClick={() => {
+                    document
+                      .getElementById('reviews-section')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                >
+                  <Sparkles size={13} aria-hidden="true" />
+                  <span>AI Review Summary</span>
+                </button>
+              </div>
+
+              <div className="pdp-price-stock-row">
+                <div className="pdp-price">{formatPrice(activePrice)}</div>
+                <span
+                  className={`pdp-stock-badge ${
+                    isVariantInStock ? 'in-stock' : 'out-of-stock'
+                  }`}
+                >
+                  {isVariantInStock ? `In Stock (${stockCount} available)` : 'Out of Stock'}
+                </span>
+              </div>
+
+              <p className="pdp-description">{product.description}</p>
+
+              {Array.isArray(product.highlights) && product.highlights.length > 0 && (
+                <ul className="pdp-highlights">
+                  {product.highlights.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              )}
+
+              {colorVariants.length > 0 && resolvedVariant && (
+                <div className="pdp-color-section">
+                  <div className="color-variant-label">
+                    <span className="form-label">Color:</span>
+                    <span
+                      className="color-dot-inline"
+                      style={{ backgroundColor: resolvedVariant.colorHex }}
+                      aria-hidden="true"
+                    />
+                    <strong>{resolvedVariant.colorName}</strong>
+                  </div>
+                  <div
+                    className="color-swatch-row"
+                    role="radiogroup"
+                    aria-label={`Select color for ${product.title}`}
+                  >
+                    {colorVariants.map((variant) => {
+                      const isSelected = variant.variantId === resolvedVariant.variantId;
+                      return (
+                        <button
+                          key={variant.variantId}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          aria-label={`Select color ${variant.colorName}`}
+                          title={variant.colorName}
+                          className={`color-swatch-btn lg ${isSelected ? 'active' : ''}`}
+                          style={{ backgroundColor: variant.colorHex }}
+                          onClick={() => handleSelectVariant(variant)}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="pdp-qty-row">
+                <span className="form-label">Quantity</span>
+                <div className="qty-stepper">
+                  <button
+                    type="button"
+                    className="qty-btn"
+                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    aria-label="Decrease quantity"
+                    disabled={quantity <= 1 || !isVariantInStock}
+                  >
+                    <Minus size={16} />
+                  </button>
+                  <span className="qty-value">{quantity}</span>
+                  <button
+                    type="button"
+                    className="qty-btn"
+                    onClick={() =>
+                      setQuantity((q) => Math.min(Math.max(1, Math.min(20, stockCount)), q + 1))
+                    }
+                    aria-label="Increase quantity"
+                    disabled={!isVariantInStock || quantity >= Math.min(20, stockCount)}
+                  >
+                    <Plus size={16} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="pdp-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!isVariantInStock}
+                  onClick={() =>
+                    addToCart({ ...product, price: activePrice }, quantity, selectedColor)
+                  }
+                >
+                  <ShoppingBag size={16} aria-hidden="true" />
+                  <span>{isVariantInStock ? 'Add to Cart' : 'Out of Stock'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => toggleWishlist(product, selectedColor)}
+                >
+                  <Heart
+                    size={16}
+                    fill={wishlisted ? 'currentColor' : 'none'}
+                    color={wishlisted ? '#b91c1c' : 'currentColor'}
+                    aria-hidden="true"
+                  />
+                  <span>{wishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`btn btn-secondary pdp-compare-btn ${compared ? 'active' : ''}`}
+                  aria-pressed={compared}
+                  onClick={() => toggleCompare({ ...product, price: activePrice })}
+                >
+                  <ArrowLeftRight size={16} aria-hidden="true" />
+                  <span>{compared ? 'Added to Compare' : 'Compare'}</span>
+                </button>
+              </div>
+
+              <div className="pdp-perks">
+                <div className="pdp-perk-item">
+                  <Truck size={18} className="pdp-perk-icon" aria-hidden="true" />
+                  <div>
+                    <strong>{product.shippingInformation || 'Complimentary Delivery'}</strong>
+                    <div>Free standard shipping on orders above ₹1,000.</div>
+                  </div>
+                </div>
+                <div className="pdp-perk-item">
+                  <ShieldCheck size={18} className="pdp-perk-icon" aria-hidden="true" />
+                  <div>
+                    <strong>{product.returnPolicy || '30-Day Easy Returns'}</strong>
+                    <div>
+                      {product.warrantyInformation || 'Quality inspected before dispatch.'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <ProductReviewsSection
+        productId={product.id}
+        productTitle={product.title}
+        initialReviews={product.reviews}
+      />
+
+      <SmartRecommendations
+        mode="together"
+        currentProductId={product.id}
+        kicker="Complete Your Order"
+        title="Frequently Bought Together"
+      />
+
+      {relatedProducts.length > 0 && (
+        <section className="section">
+          <div className="container">
+            <div className="section-header">
+              <div>
+                <span className="section-kicker">Similar Items</span>
+                <h2 className="section-title">Related Products</h2>
+              </div>
+              <Link
+                to={`/products?category=${encodeURIComponent(product.category)}`}
+                className="section-link"
+              >
+                View more in {formatCategoryName(product.category)}
+              </Link>
+            </div>
+            <ProductGrid products={relatedProducts} />
+          </div>
+        </section>
+      )}
+    </>
+  );
+}

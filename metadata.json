@@ -1,0 +1,6 @@
+{
+  "name": "ShopEase",
+  "description": "ShopEase — A modern, responsive React.js e-commerce storefront powered by the Fake Store API with cart, wishlist, filtering, and demo checkout.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

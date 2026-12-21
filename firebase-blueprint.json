@@ -1,0 +1,464 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Customer profile record stored for each authenticated ShopEase user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Customer full name.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "description": "Customer email address (may be empty for phone-only accounts).",
+          "minLength": 0,
+          "maxLength": 150
+        },
+        "phone": {
+          "type": "string",
+          "description": "Customer contact phone number.",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "phoneNumber": {
+          "type": "string",
+          "description": "Verified Firebase Authentication phone number in E.164 format.",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Profile avatar URL from linked auth provider.",
+          "minLength": 0,
+          "maxLength": 600
+        },
+        "authProviders": {
+          "type": "array",
+          "description": "List of linked Firebase Auth provider IDs (google.com, password, phone).",
+          "items": {
+            "type": "string"
+          }
+        },
+        "address": {
+          "type": "string",
+          "description": "Default street delivery address.",
+          "minLength": 0,
+          "maxLength": 250
+        },
+        "city": {
+          "type": "string",
+          "description": "Default city.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "state": {
+          "type": "string",
+          "description": "Default state.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "pincode": {
+          "type": "string",
+          "description": "Default postal/PIN code.",
+          "minLength": 0,
+          "maxLength": 15
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "fullName",
+        "email",
+        "phone",
+        "address",
+        "city",
+        "state",
+        "pincode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CartItem": {
+      "title": "CartItem",
+      "description": "Product entry in an authenticated customer's shopping cart.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "Numeric product ID from Fake Store API."
+        },
+        "title": {
+          "type": "string",
+          "description": "Product title.",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "price": {
+          "type": "number",
+          "description": "Unit price in USD from product catalog."
+        },
+        "image": {
+          "type": "string",
+          "description": "Product image URL.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "description": "Product category slug.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "rating": {
+          "type": "object",
+          "description": "Optional rating metadata with rate and count."
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "Selected item quantity (1 to 99)."
+        },
+        "selectedColor": {
+          "type": "string",
+          "description": "Optional color variant selected for clothing items.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cart item was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "price",
+        "image",
+        "category",
+        "quantity",
+        "updatedAt"
+      ]
+    },
+    "WishlistItem": {
+      "title": "WishlistItem",
+      "description": "Saved product entry in an authenticated customer's wishlist.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "Numeric product ID from Fake Store API."
+        },
+        "title": {
+          "type": "string",
+          "description": "Product title.",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "price": {
+          "type": "number",
+          "description": "Unit price in USD from product catalog."
+        },
+        "image": {
+          "type": "string",
+          "description": "Product image URL.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "description": "Product category slug.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "description": "Product description.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "rating": {
+          "type": "object",
+          "description": "Optional rating metadata with rate and count."
+        },
+        "selectedColor": {
+          "type": "string",
+          "description": "Optional color variant selected for clothing items.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when added to wishlist."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "price",
+        "image",
+        "category",
+        "description",
+        "addedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order placed during checkout.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "description": "Unique order reference matching document ID.",
+          "minLength": 5,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Authenticated customer UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "customer": {
+          "type": "object",
+          "description": "Shipping address and customer contact snapshot."
+        },
+        "items": {
+          "type": "array",
+          "description": "Purchased products and quantities (1 to 50 line items)."
+        },
+        "totalItems": {
+          "type": "integer",
+          "description": "Total unit count across all items."
+        },
+        "subtotalInr": {
+          "type": "number",
+          "description": "Order subtotal in INR."
+        },
+        "deliveryChargeInr": {
+          "type": "number",
+          "description": "Shipping fee in INR."
+        },
+        "discountInr": {
+          "type": "number",
+          "description": "Discount amount applied in INR."
+        },
+        "finalTotalInr": {
+          "type": "number",
+          "description": "Total payable amount in INR."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Order currency code.",
+          "enum": ["INR"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Order fulfillment status.",
+          "enum": ["Pending", "Confirmed", "Shipped", "Delivered", "Cancelled"]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "description": "Payment mode label.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "paymentStatus": {
+          "type": "string",
+          "description": "Verified payment status.",
+          "enum": ["PENDING", "SUCCESS", "FAILED", "REFUNDED"]
+        },
+        "razorpayOrderId": {
+          "type": "string",
+          "description": "Razorpay Orders API identifier.",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^order_[a-zA-Z0-9]+$"
+        },
+        "razorpayPaymentId": {
+          "type": "string",
+          "description": "Razorpay payment transaction identifier.",
+          "minLength": 5,
+          "maxLength": 64,
+          "pattern": "^pay_[a-zA-Z0-9]+$"
+        },
+        "transactionDate": {
+          "type": "string",
+          "description": "ISO timestamp of the verified payment transaction.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "paymentFailureReason": {
+          "type": "string",
+          "description": "Non-sensitive reason if payment failed or was cancelled.",
+          "minLength": 0,
+          "maxLength": 250
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order was placed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order or payment status was last updated."
+        }
+      },
+      "required": [
+        "orderId",
+        "userId",
+        "customer",
+        "items",
+        "totalItems",
+        "subtotalInr",
+        "deliveryChargeInr",
+        "finalTotalInr",
+        "status",
+        "paymentMethod",
+        "createdAt"
+      ]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Support inquiry submitted via the Contact page.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Sender full name.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Sender email address.",
+          "minLength": 3,
+          "maxLength": 150,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "subject": {
+          "type": "string",
+          "description": "Inquiry subject.",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "message": {
+          "type": "string",
+          "description": "Inquiry message body.",
+          "minLength": 10,
+          "maxLength": 2000
+        },
+        "userId": {
+          "type": "string",
+          "description": "Authenticated customer UID or null for guest inquiries.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when message was submitted."
+        }
+      },
+      "required": [
+        "name",
+        "email",
+        "subject",
+        "message",
+        "userId",
+        "createdAt"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Store administrator access marker keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Admin Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified administrator email address.",
+          "minLength": 3,
+          "maxLength": 150,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when admin role was provisioned."
+        }
+      },
+      "required": [
+        "uid",
+        "email"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminRole"
+      },
+      "description": "Trusted admin role allowlist records; unreadable across users and non-writable by clients."
+    },
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Customer profile documents readable by the owning customer or store admin."
+    },
+    "/users/{userId}/cart/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/CartItem"
+      },
+      "description": "Cloud-synced shopping cart items scoped to the owning customer."
+    },
+    "/users/{userId}/wishlist/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/WishlistItem"
+      },
+      "description": "Cloud-synced wishlist items scoped to the owning customer."
+    },
+    "/orders/{orderId}": {
+      "schema": {
+        "$ref": "#/entities/Order"
+      },
+      "description": "Customer order records readable by the owning customer or store admin; status updatable only by store admin."
+    },
+    "/contactMessages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/ContactMessage"
+      },
+      "description": "Customer support contact submissions; creatable publicly and readable only by store admin."
+    }
+  }
+}
