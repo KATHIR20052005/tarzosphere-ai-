@@ -75,12 +75,13 @@ export default function PaymentFailed() {
         return;
       }
 
-      // Reuse the exact same order reference on backend to prevent duplicate orders/charges
+      // Reuse the exact same order reference on backend / Netlify Function to prevent duplicate orders/charges
       const orderSession = await createRazorpayOrder({
         items: itemsToPay,
         customer: initialFailure.customer,
         preferredMethod: initialFailure.preferredMethod || 'upi',
         retryOrderId: orderRef,
+        existingRazorpayOrderId: initialFailure.razorpayOrderId || undefined,
       });
 
       const checkoutResult = await openRazorpayCheckout({
@@ -117,13 +118,17 @@ export default function PaymentFailed() {
         razorpay_order_id: checkoutResult.response.razorpay_order_id,
         razorpay_payment_id: checkoutResult.response.razorpay_payment_id,
         razorpay_signature: checkoutResult.response.razorpay_signature,
+        preferredMethod: orderSession.preferredMethod,
       });
 
       if (!verifyRes?.verified || verifyRes?.order?.paymentStatus !== 'SUCCESS') {
         throw new Error(verifyRes?.error || 'Payment verification failed.');
       }
 
-      const verifiedOrder = verifyRes.order;
+      const verifiedOrder = {
+        ...orderSession,
+        ...verifyRes.order,
+      };
       await markOrderPaymentVerified({
         internalOrderId: verifiedOrder.internalOrderId,
         razorpayPaymentId: verifiedOrder.razorpayPaymentId,

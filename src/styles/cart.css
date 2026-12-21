@@ -679,6 +679,13 @@
   gap: 4px;
 }
 
+.auth-setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
 .auth-setup-link {
   display: inline-flex;
   align-items: center;
@@ -687,6 +694,24 @@
   color: #0F172A;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.auth-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #d97706;
+  background-color: #ffffff;
+  color: #0F172A;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-copy-btn:hover {
+  background-color: #fef3c7;
 }
 
 .auth-label-row {

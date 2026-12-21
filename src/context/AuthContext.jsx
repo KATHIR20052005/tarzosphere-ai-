@@ -182,18 +182,19 @@ export function getAuthErrorInfo(error, context = {}) {
       return {
         code,
         message:
-          'This website domain is not yet authorized for Firebase Authentication.',
+          'This website domain is not yet authorized for Google Sign-In. You can use Email & Password now, or authorize this domain below.',
         setupGuide: {
           title: 'Add Authorized Domain in Firebase Console',
           projectId: FIREBASE_PROJECT_ID,
           linkUrl: FIREBASE_AUTH_SETTINGS_URL,
           linkLabel: 'Open Authorized Domains Settings',
+          copyDomain: hostname,
           steps: [
             `Open Firebase Console → Authentication → Settings → Authorized domains for project "${FIREBASE_PROJECT_ID}".`,
             hostname
-              ? `Click "Add domain" and enter: ${hostname}`
-              : 'Click "Add domain" and add the current app hostname.',
-            'Reload this page and retry Phone OTP or Google Sign-In.',
+              ? `Click "Add domain" and paste: ${hostname} (without https://)`
+              : 'Click "Add domain" and add the current app hostname (without https://).',
+            'Save, reload this page, and try Google Sign-In again.',
           ],
         },
       };

@@ -421,6 +421,55 @@
         "uid",
         "email"
       ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer product review and star rating submitted on a product page.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "description": "Target product identifier.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "userId": {
+          "type": "string",
+          "description": "Authenticated author Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "description": "Display name shown alongside the review.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "rating": {
+          "type": "integer",
+          "description": "Star rating from 1 to 5."
+        },
+        "comment": {
+          "type": "string",
+          "description": "Written customer review text.",
+          "minLength": 3,
+          "maxLength": 1500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the review was submitted."
+        }
+      },
+      "required": [
+        "productId",
+        "userId",
+        "userName",
+        "rating",
+        "comment",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -459,6 +508,12 @@
         "$ref": "#/entities/ContactMessage"
       },
       "description": "Customer support contact submissions; creatable publicly and readable only by store admin."
+    },
+    "/reviews/{reviewId}": {
+      "schema": {
+        "$ref": "#/entities/Review"
+      },
+      "description": "Customer product reviews readable publicly, creatable by signed-in customers, and deletable by the author or store admin."
     }
   }
 }

@@ -11,6 +11,28 @@ import {
 import { formatOrderDate } from '../services/orderService';
 import AiReviewSummarizer from './AiReviewSummarizer';
 
+function getFriendlyReviewError(err) {
+  const raw = String(err?.message || '');
+  if (!raw) return 'Unable to submit your review. Please try again.';
+  let detail = raw;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.error === 'string') {
+      detail = parsed.error;
+    }
+  } catch {
+    // Plain error message
+  }
+  const low = detail.toLowerCase();
+  if (low.includes('permission') || low.includes('insufficient')) {
+    return 'Unable to save your review right now due to database permission settings. Please sign out, sign back in, and try again.';
+  }
+  if (low.includes('network') || low.includes('offline') || low.includes('unavailable')) {
+    return 'Network error while submitting your review. Please check your connection and try again.';
+  }
+  return detail;
+}
+
 export default function ProductReviewsSection({ productId, productTitle, initialReviews = [] }) {
   const { user, userProfile, isAdmin } = useAuth();
   const { showToast } = useToast();
@@ -19,6 +41,8 @@ export default function ProductReviewsSection({ productId, productTitle, initial
   const [loadingReviews, setLoadingReviews] = useState(true);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
+  const [formError, setFormError] = useState('');
+  const [formSuccess, setFormSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const loadReviews = useCallback(async () => {
@@ -37,26 +61,54 @@ export default function ProductReviewsSection({ productId, productTitle, initial
 
   const handleSubmitReview = async (event) => {
     event.preventDefault();
+    setFormError('');
+    setFormSuccess('');
+
     if (!user?.uid) {
-      showToast('Please sign in to post a review.', 'info');
+      const msg = 'Please sign in to post a review.';
+      setFormError(msg);
+      showToast(msg, 'info');
+      return;
+    }
+
+    const trimmedComment = comment.trim();
+    if (trimmedComment.length < 3) {
+      setFormError('Please write at least 3 characters in your review comment.');
       return;
     }
 
     setSubmitting(true);
     try {
-      await addProductReview({
+      const created = await addProductReview({
         productId,
         userId: user.uid,
         userName: userProfile?.fullName || user.displayName || user.email?.split('@')[0] || 'Customer',
         rating,
-        comment,
+        comment: trimmedComment,
       });
       setComment('');
       setRating(5);
+      setFormSuccess('Thank you! Your review has been posted.');
       showToast('Review submitted!', 'success');
-      await loadReviews();
+      if (created) {
+        setReviews((prev) => [created, ...prev.filter((r) => r.id !== created.id)]);
+      }
+      const fresh = await getProductReviews(productId);
+      if (fresh.length > 0) {
+        setReviews((prev) => {
+          const merged = [...fresh];
+          prev.forEach((item) => {
+            if (!merged.some((m) => m.id === item.id)) {
+              merged.unshift(item);
+            }
+          });
+          return merged;
+        });
+      }
     } catch (err) {
-      showToast(err.message || 'Unable to save review.', 'info');
+      const friendly = getFriendlyReviewError(err);
+      setFormError(friendly);
+      showToast(friendly, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -67,8 +119,8 @@ export default function ProductReviewsSection({ productId, productTitle, initial
       await deleteProductReview(reviewId);
       setReviews((prev) => prev.filter((r) => r.id !== reviewId));
       showToast('Review removed.', 'info');
-    } catch {
-      showToast('Unable to remove review.', 'info');
+    } catch (err) {
+      showToast(getFriendlyReviewError(err), 'error');
     }
   };
 
@@ -190,7 +242,18 @@ export default function ProductReviewsSection({ productId, productTitle, initial
                 </Link>
               </div>
             ) : (
-              <form onSubmit={handleSubmitReview}>
+              <form onSubmit={handleSubmitReview} noValidate>
+                {formError && (
+                  <div className="alert-banner error" role="alert" style={{ marginBottom: '14px' }}>
+                    {formError}
+                  </div>
+                )}
+                {formSuccess && (
+                  <div className="alert-banner success" role="status" style={{ marginBottom: '14px' }}>
+                    {formSuccess}
+                  </div>
+                )}
+
                 <div className="form-group">
                   <span className="form-label">Your Rating</span>
                   <div className="star-picker" role="radiogroup" aria-label="Select star rating">
@@ -219,20 +282,28 @@ export default function ProductReviewsSection({ productId, productTitle, initial
                   </label>
                   <textarea
                     id="reviewComment"
-                    className="form-textarea"
+                    className={`form-textarea ${formError && comment.trim().length < 3 ? 'has-error' : ''}`}
                     rows={4}
                     value={comment}
-                    onChange={(e) => setComment(e.target.value)}
+                    onChange={(e) => {
+                      setComment(e.target.value);
+                      if (formError) setFormError('');
+                      if (formSuccess) setFormSuccess('');
+                    }}
                     placeholder="Share what you liked or disliked about quality, fit, or value..."
                     maxLength={1500}
                     required
                   />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)' }}>
+                    <span>Minimum 3 characters</span>
+                    <span>{comment.length}/1500</span>
+                  </div>
                 </div>
 
                 <button
                   type="submit"
                   className="btn btn-primary btn-full"
-                  disabled={submitting || comment.trim().length < 3}
+                  disabled={submitting}
                 >
                   {submitting ? 'Submitting...' : 'Submit Review'}
                 </button>

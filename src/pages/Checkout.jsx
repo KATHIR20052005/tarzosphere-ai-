@@ -119,6 +119,7 @@ export default function Checkout() {
     codEnabled: true,
   });
   const [retryOrderId, setRetryOrderId] = useState('');
+  const [retryRazorpayOrderId, setRetryRazorpayOrderId] = useState('');
   const [hasPrefilled, setHasPrefilled] = useState(false);
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
@@ -172,6 +173,9 @@ export default function Checkout() {
       }
       if (retryState.internalOrderId || retryState.orderId) {
         setRetryOrderId(retryState.internalOrderId || retryState.orderId);
+      }
+      if (retryState.razorpayOrderId) {
+        setRetryRazorpayOrderId(retryState.razorpayOrderId);
       }
       setHasPrefilled(true);
       return;
@@ -291,9 +295,9 @@ export default function Checkout() {
   const handleOnlineRazorpayFlow = async () => {
     if (!paymentConfig.configured) {
       const msg =
-        'Razorpay Test keys are not configured in AI Studio Secrets yet. Open Settings → Secrets and add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET, then refresh this page — or switch to Cash on Delivery to place your order now.';
+        'Razorpay environment variables are not configured yet. Add RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and VITE_RAZORPAY_KEY_ID in Netlify Environment Variables (and redeploy) — or switch to Cash on Delivery to place your order now.';
       setSubmitError(msg);
-      showToast('Add Razorpay keys in Settings → Secrets to pay online.', 'info');
+      showToast('Configure Razorpay keys to pay online.', 'info');
       return;
     }
 
@@ -316,6 +320,7 @@ export default function Checkout() {
         customer: cleanCustomer,
         preferredMethod: paymentType,
         retryOrderId: retryOrderId || undefined,
+        existingRazorpayOrderId: retryRazorpayOrderId || undefined,
       });
     } catch (err) {
       // If retry found the order was ALREADY paid on Razorpay, jump directly to receipt
@@ -342,6 +347,7 @@ export default function Checkout() {
 
     const internalOrderId = orderSession.internalOrderId;
     setRetryOrderId(internalOrderId);
+    setRetryRazorpayOrderId(orderSession.razorpayOrderId);
 
     // 2. Create PENDING order record in Firestore (stock NOT reduced, cart NOT cleared yet)
     await createPendingRazorpayOrder({
@@ -429,20 +435,24 @@ export default function Checkout() {
       return;
     }
 
-    // 5. Verify HMAC SHA256 signature & confirm payment status with backend
+    // 5. Verify HMAC SHA256 signature & confirm payment status with backend / Netlify Function
     setStatusStep('Verifying payment securely...');
     const verifyRes = await verifyRazorpayPayment({
       internalOrderId,
       razorpay_order_id: checkoutResult.response.razorpay_order_id,
       razorpay_payment_id: checkoutResult.response.razorpay_payment_id,
       razorpay_signature: checkoutResult.response.razorpay_signature,
+      preferredMethod: paymentType,
     });
 
     if (!verifyRes?.verified || verifyRes?.order?.paymentStatus !== 'SUCCESS') {
       throw new Error(verifyRes?.error || 'Payment verification failed.');
     }
 
-    const verifiedOrder = verifyRes.order;
+    const verifiedOrder = {
+      ...failureSnapshot,
+      ...verifyRes.order,
+    };
 
     // 6. Only after backend verification succeeds: commit Confirmed/SUCCESS + stock deduction
     await markOrderPaymentVerified({
@@ -598,9 +608,10 @@ export default function Checkout() {
                     <AlertCircle size={18} aria-hidden="true" />
                     <span>
                       <strong>Razorpay setup pending:</strong> Add{' '}
-                      <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> in{' '}
-                      Settings &rarr; Secrets to enable live UPI, Card, Net Banking, and Wallet
-                      payments. Cash on Delivery is available right now.
+                      <code>RAZORPAY_KEY_ID</code>, <code>RAZORPAY_KEY_SECRET</code>, and{' '}
+                      <code>VITE_RAZORPAY_KEY_ID</code> in Netlify Environment Variables (and
+                      redeploy) to enable UPI, Card, Net Banking, and Wallet payments. Cash on
+                      Delivery is available right now.
                     </span>
                   </div>
                 )}
@@ -793,9 +804,10 @@ export default function Checkout() {
                     >
                       <AlertCircle size={18} aria-hidden="true" />
                       <span style={{ flex: 1, minWidth: '200px' }}>
-                        <strong>Online payment requires Razorpay secrets:</strong> Add{' '}
-                        <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> in{' '}
-                        <strong>Settings &rarr; Secrets</strong> and refresh this page.
+                        <strong>Online payment requires Razorpay configuration:</strong> Add{' '}
+                        <code>RAZORPAY_KEY_ID</code>, <code>RAZORPAY_KEY_SECRET</code>, and{' '}
+                        <code>VITE_RAZORPAY_KEY_ID</code> in{' '}
+                        <strong>Netlify Environment Variables</strong> and redeploy your site.
                       </span>
                       <button
                         type="button"

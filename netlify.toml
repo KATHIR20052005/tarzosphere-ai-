@@ -1,0 +1,29 @@
+[build]
+  command = "bun run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+
+# Route /api/payment/* calls directly to Netlify serverless functions
+[[redirects]]
+  from = "/api/payment/config"
+  to = "/.netlify/functions/payment-config"
+  status = 200
+
+[[redirects]]
+  from = "/api/payment/create-order"
+  to = "/.netlify/functions/create-order"
+  status = 200
+
+[[redirects]]
+  from = "/api/payment/verify"
+  to = "/.netlify/functions/verify-payment"
+  status = 200
+
+# SPA fallback for React Router routes
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

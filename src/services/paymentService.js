@@ -1,7 +1,35 @@
 import { auth } from '../firebase/config';
 
 const RAZORPAY_CHECKOUT_SCRIPT_URL = 'https://checkout.razorpay.com/v1/checkout.js';
+const PUBLIC_RAZORPAY_KEY_ID = (import.meta.env?.VITE_RAZORPAY_KEY_ID || '').trim();
+
+const PAYMENT_ENDPOINTS = {
+  config: {
+    api: '/api/payment/config',
+    netlify: '/.netlify/functions/payment-config',
+  },
+  createOrder: {
+    api: '/api/payment/create-order',
+    netlify: '/.netlify/functions/create-order',
+  },
+  verify: {
+    api: '/api/payment/verify',
+    netlify: '/.netlify/functions/verify-payment',
+  },
+};
+
 let scriptLoadPromise = null;
+
+function isLikelyNetlifyHost() {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  return host.endsWith('.netlify.app') || host.endsWith('.netlify.live');
+}
+
+export function getPublicRazorpayKeyId(serverKeyId) {
+  const fromServer = typeof serverKeyId === 'string' ? serverKeyId.trim() : '';
+  return PUBLIC_RAZORPAY_KEY_ID || fromServer;
+}
 
 /**
  * Dynamically load the official Razorpay Standard Web Checkout script once.
@@ -59,39 +87,87 @@ async function getAuthHeaders() {
 }
 
 async function parsePaymentResponse(response) {
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const err = new Error(data?.error || `Payment request failed (${response.status}).`);
-    err.status = response.status;
-    err.payload = data;
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  const isJson = contentType.includes('application/json');
+  const data = isJson ? await response.json().catch(() => ({})) : null;
+
+  if (!response.ok || !isJson) {
+    const fallbackMessage = !isJson
+      ? 'Payment service endpoint did not return JSON. Verify Netlify Functions deployment.'
+      : `Payment request failed (${response.status}).`;
+    const err = new Error(data?.error || fallbackMessage);
+    err.status = !isJson && response.ok ? 502 : response.status;
+    err.isNonJson = !isJson;
+    err.payload = data || {};
     throw err;
   }
   return data;
 }
 
-/**
- * Fetch non-secret Razorpay configuration availability from the backend.
- */
-export async function fetchPaymentConfig() {
-  const response = await fetch('/api/payment/config');
-  return parsePaymentResponse(response);
+async function fetchPaymentEndpoint(endpointPair, init = {}) {
+  const order = isLikelyNetlifyHost()
+    ? [endpointPair.netlify, endpointPair.api]
+    : [endpointPair.api, endpointPair.netlify];
+
+  const headers = {
+    Accept: 'application/json',
+    ...(init.headers || {}),
+  };
+
+  let lastError;
+  for (const url of order) {
+    try {
+      const response = await fetch(url, {
+        ...init,
+        headers,
+        signal: init.signal || (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined),
+      });
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      // If endpoint is missing or rewritten to index.html, try the alternate backend URL
+      if (
+        (response.status === 404 || response.status === 405 || !contentType.includes('application/json')) &&
+        url !== order[order.length - 1]
+      ) {
+        continue;
+      }
+      return await parsePaymentResponse(response);
+    } catch (err) {
+      lastError = err;
+      if (err?.isNonJson && url !== order[order.length - 1]) {
+        continue;
+      }
+      if (err?.status && err.status !== 404 && err.status !== 405) {
+        throw err;
+      }
+    }
+  }
+  throw lastError || new Error('Payment service is temporarily unavailable.');
 }
 
 /**
- * Request the backend to calculate authoritative cart totals and create a Razorpay Order.
+ * Fetch non-secret Razorpay configuration availability from the backend / Netlify Function.
+ */
+export async function fetchPaymentConfig() {
+  return fetchPaymentEndpoint(PAYMENT_ENDPOINTS.config, { method: 'GET' });
+}
+
+/**
+ * Request the backend / Netlify Function to calculate authoritative cart totals and create a Razorpay Order.
  */
 export async function createRazorpayOrder({
   items,
   customer,
   preferredMethod,
   retryOrderId,
+  existingRazorpayOrderId,
 }) {
   const headers = await getAuthHeaders();
-  const response = await fetch('/api/payment/create-order', {
+  return fetchPaymentEndpoint(PAYMENT_ENDPOINTS.createOrder, {
     method: 'POST',
     headers,
     body: JSON.stringify({
       ...(retryOrderId ? { retryOrderId } : {}),
+      ...(existingRazorpayOrderId ? { existingRazorpayOrderId } : {}),
       preferredMethod,
       customer,
       items: items.map((item) => ({
@@ -101,11 +177,10 @@ export async function createRazorpayOrder({
       })),
     }),
   });
-  return parsePaymentResponse(response);
 }
 
 /**
- * Send Razorpay Checkout payment response to the backend for HMAC SHA256
+ * Send Razorpay Checkout payment response to the backend / Netlify Function for HMAC SHA256
  * signature verification and live Razorpay Payments API confirmation.
  */
 export async function verifyRazorpayPayment({
@@ -113,9 +188,10 @@ export async function verifyRazorpayPayment({
   razorpay_order_id,
   razorpay_payment_id,
   razorpay_signature,
+  preferredMethod,
 }) {
   const headers = await getAuthHeaders();
-  const response = await fetch('/api/payment/verify', {
+  return fetchPaymentEndpoint(PAYMENT_ENDPOINTS.verify, {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -123,9 +199,9 @@ export async function verifyRazorpayPayment({
       razorpay_order_id,
       razorpay_payment_id,
       razorpay_signature,
+      ...(preferredMethod ? { preferredMethod } : {}),
     }),
   });
-  return parsePaymentResponse(response);
 }
 
 /**
@@ -136,6 +212,10 @@ export async function reportRazorpayFailure({
   reason,
   razorpay_payment_id,
 }) {
+  // On static Netlify deployments, order failures are persisted directly to Firestore.
+  if (isLikelyNetlifyHost()) {
+    return null;
+  }
   try {
     const headers = await getAuthHeaders();
     const response = await fetch('/api/payment/fail', {
@@ -225,6 +305,11 @@ export async function openRazorpayCheckout({
     throw new Error('Razorpay Checkout SDK could not be initialized.');
   }
 
+  const resolvedKeyId = getPublicRazorpayKeyId(keyId);
+  if (!resolvedKeyId) {
+    throw new Error('Public Razorpay Key ID is missing. Check server RAZORPAY_KEY_ID configuration.');
+  }
+
   return new Promise((resolve) => {
     let settled = false;
     const finish = (result) => {
@@ -234,7 +319,7 @@ export async function openRazorpayCheckout({
     };
 
     const options = {
-      key: keyId,
+      key: resolvedKeyId,
       amount: amountPaise,
       currency,
       name: 'TarzoSphere',
@@ -254,6 +339,9 @@ export async function openRazorpayCheckout({
         color: '#0F172A',
       },
       config: buildRazorpayDisplayConfig(preferredMethod),
+      retry: {
+        enabled: true,
+      },
       modal: {
         confirm_close: true,
         ondismiss: () => {

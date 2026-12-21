@@ -8,6 +8,8 @@ import {
   ShieldCheck,
   ArrowLeft,
   ExternalLink,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { useAuth, getAuthErrorInfo } from '../context/AuthContext';
 
@@ -44,6 +46,7 @@ export default function Login({ initialMode = 'login' }) {
   const [setupGuide, setSetupGuide] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
+  const [copiedDomain, setCopiedDomain] = useState(false);
 
   const mountedRef = useRef(true);
 
@@ -73,6 +76,20 @@ export default function Login({ initialMode = 'login' }) {
     setFieldErrors({});
     setStatusMessage({ type: '', text: '' });
     setSetupGuide(null);
+    setCopiedDomain(false);
+  };
+
+  const handleCopyDomain = async (domain) => {
+    if (!domain || !navigator?.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(domain);
+      setCopiedDomain(true);
+      setTimeout(() => {
+        if (mountedRef.current) setCopiedDomain(false);
+      }, 2500);
+    } catch {
+      // Ignore clipboard failures on restricted mobile contexts
+    }
   };
 
   const applyAuthError = (error, ctxMethod) => {
@@ -263,15 +280,31 @@ export default function Login({ initialMode = 'login' }) {
                       <li key={idx}>{step}</li>
                     ))}
                   </ol>
-                  <a
-                    href={setupGuide.linkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="auth-setup-link"
-                  >
-                    <span>{setupGuide.linkLabel}</span>
-                    <ExternalLink size={13} aria-hidden="true" />
-                  </a>
+                  <div className="auth-setup-actions">
+                    <a
+                      href={setupGuide.linkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="auth-setup-link"
+                    >
+                      <span>{setupGuide.linkLabel}</span>
+                      <ExternalLink size={13} aria-hidden="true" />
+                    </a>
+                    {setupGuide.copyDomain && (
+                      <button
+                        type="button"
+                        className="auth-copy-btn"
+                        onClick={() => handleCopyDomain(setupGuide.copyDomain)}
+                      >
+                        {copiedDomain ? (
+                          <Check size={13} aria-hidden="true" />
+                        ) : (
+                          <Copy size={13} aria-hidden="true" />
+                        )}
+                        <span>{copiedDomain ? 'Copied!' : 'Copy domain'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
