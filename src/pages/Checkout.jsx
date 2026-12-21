@@ -291,9 +291,9 @@ export default function Checkout() {
   const handleOnlineRazorpayFlow = async () => {
     if (!paymentConfig.configured) {
       const msg =
-        'Razorpay Test keys are not configured in AI Studio Secrets yet. Open Settings → Secrets and add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET, then refresh this page — or switch to Cash on Delivery to place your order now.';
+        'Online payments are currently unavailable. Choose Cash on Delivery to place your order.';
       setSubmitError(msg);
-      showToast('Add Razorpay keys in Settings → Secrets to pay online.', 'info');
+      showToast(msg, 'info');
       return;
     }
 
@@ -597,10 +597,8 @@ export default function Checkout() {
                   <div className="alert-banner warning" role="status">
                     <AlertCircle size={18} aria-hidden="true" />
                     <span>
-                      <strong>Razorpay setup pending:</strong> Add{' '}
-                      <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> in{' '}
-                      Settings &rarr; Secrets to enable live UPI, Card, Net Banking, and Wallet
-                      payments. Cash on Delivery is available right now.
+                      <strong>Online payments are currently unavailable.</strong> You can still
+                      pay with Cash on Delivery.
                     </span>
                   </div>
                 )}
@@ -793,9 +791,7 @@ export default function Checkout() {
                     >
                       <AlertCircle size={18} aria-hidden="true" />
                       <span style={{ flex: 1, minWidth: '200px' }}>
-                        <strong>Online payment requires Razorpay secrets:</strong> Add{' '}
-                        <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> in{' '}
-                        <strong>Settings &rarr; Secrets</strong> and refresh this page.
+                        <strong>Online payments are currently unavailable.</strong>
                       </span>
                       <button
                         type="button"
