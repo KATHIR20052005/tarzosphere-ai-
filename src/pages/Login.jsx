@@ -12,6 +12,7 @@ import {
   Check,
 } from 'lucide-react';
 import { useAuth, getAuthErrorInfo } from '../context/AuthContext';
+import BrandLogo from '../components/BrandLogo';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -224,6 +225,9 @@ export default function Login({ initialMode = 'login' }) {
         <div className="container">
           <div className="auth-card-wrap">
             <div className="form-card auth-card">
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
+                <BrandLogo variant="on-light" />
+              </div>
               {/* Top Mode Switcher (Sign In / Create Account) */}
               {mode !== 'forgot' && (
                 <div className="auth-mode-tabs" role="tablist" aria-label="Authentication mode">

@@ -90,7 +90,7 @@ html {
 
 body {
   font-family: var(--font-body);
-  font-size: 14px;
+  font-size: clamp(14px, 0.12vw + 13.5px, 15.5px);
   line-height: 1.5;
   color: var(--text-primary);
   background-color: var(--bg-page);
@@ -169,11 +169,61 @@ img {
 }
 
 .container {
-  width: 100%;
-  max-width: 1440px;
+  width: min(95%, 1800px);
+  max-width: 1800px;
   min-width: 0;
   margin: 0 auto;
-  padding: 0 clamp(12px, 1.8vw, 24px);
+  padding: 0 clamp(12px, 1.4vw, 24px);
+}
+
+.skip-to-content {
+  position: fixed;
+  top: -100px;
+  left: 12px;
+  z-index: 2000;
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  background-color: var(--brand-yellow);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  box-shadow: var(--shadow-hover);
+  transition: top 140ms ease;
+}
+
+.skip-to-content:focus {
+  top: 12px;
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+
+.page-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 45vh;
+  padding: 40px 16px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.page-loader-spinner {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3px solid var(--brand-blue-border);
+  border-top-color: var(--brand-blue);
+  animation: page-spin 0.7s linear infinite;
+}
+
+@keyframes page-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .section {
@@ -707,6 +757,24 @@ img {
 .hero-dot.active {
   width: 22px;
   background-color: var(--brand-yellow);
+}
+
+.hero-pause-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #FFFFFF;
+  transition: background-color var(--transition-fast);
+}
+
+.hero-pause-btn:hover {
+  background-color: rgba(255, 255, 255, 0.32);
 }
 
 /* Trust highlights bar directly under hero */
@@ -1530,4 +1598,69 @@ img {
 
 .mobile-bottom-nav {
   display: none;
+}
+
+/* ==========================================================================
+   Policy & Legal Information Pages
+   ========================================================================== */
+
+.policy-page-card {
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  padding: clamp(20px, 3vw, 36px);
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+.policy-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  padding-bottom: 16px;
+  margin-bottom: 22px;
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.policy-section + .policy-section {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #F0F0F0;
+}
+
+.policy-section h2 {
+  font-size: clamp(1.05rem, 1.4vw, 1.25rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+
+.policy-section p {
+  font-size: 14.5px;
+  line-height: 1.68;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.policy-section ul {
+  margin: 8px 0 0 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.policy-links-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-hairline);
 }

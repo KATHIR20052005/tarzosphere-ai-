@@ -10,6 +10,7 @@ import {
 import { convertUsdToInr, formatInr } from '../services/productService';
 import { fetchPaymentStatus, getPaymentStatusBadgeMeta } from '../services/paymentService';
 import ProductImage from '../components/ProductImage';
+import BrandLogo from '../components/BrandLogo';
 
 export default function OrderSuccess() {
   const location = useLocation();
@@ -99,6 +100,9 @@ export default function OrderSuccess() {
     <section className="section">
       <div className="container">
         <div className="order-success-card">
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
+            <BrandLogo variant="on-light" />
+          </div>
           <div className="order-success-icon success-animated" aria-hidden="true">
             <CheckCircle2 size={32} />
           </div>

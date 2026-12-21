@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, useParams, Link } from 'react-router-dom';
 import {
   AlertCircle,
   RefreshCw,
@@ -7,6 +7,7 @@ import {
   PackageSearch,
   Sparkles,
   Loader2,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import {
@@ -27,15 +28,20 @@ import ProductGrid from '../components/ProductGrid';
 import Loader from '../components/Loader';
 
 export default function Products() {
+  const { slug: routeCategorySlug } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const initialCategory = searchParams.get('category') || 'all';
+  const initialCategory = routeCategorySlug || searchParams.get('category') || 'all';
   const initialSearch = searchParams.get('search') || '';
+  const initialSortParam = searchParams.get('sort') || 'default';
+  const normalizedInitialSort = initialSortParam === 'rating' ? 'rating-desc' : initialSortParam;
 
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [searchQuery, setSearchQuery] = useState(initialSearch);
-  const [sortBy, setSortBy] = useState('default');
+  const [debouncedQuery, setDebouncedQuery] = useState(initialSearch);
+  const [sortBy, setSortBy] = useState(normalizedInitialSort);
   const [minRating, setMinRating] = useState('0');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -50,11 +56,23 @@ export default function Products() {
   const [disableAutoCorrect, setDisableAutoCorrect] = useState(false);
 
   useEffect(() => {
-    const paramCat = searchParams.get('category') || 'all';
+    const paramCat = routeCategorySlug || searchParams.get('category') || 'all';
     const paramSearch = searchParams.get('search') || '';
+    const paramSort = searchParams.get('sort');
     setSelectedCategory(paramCat);
     setSearchQuery(paramSearch);
-  }, [searchParams]);
+    setDebouncedQuery(paramSearch);
+    if (paramSort) {
+      setSortBy(paramSort === 'rating' ? 'rating-desc' : paramSort);
+    }
+  }, [searchParams, routeCategorySlug]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     let active = true;
@@ -168,11 +186,11 @@ export default function Products() {
   const vocabulary = useMemo(() => buildClientVocabulary(products), [products]);
 
   const keywordCorrection = useMemo(() => {
-    if (aiSearchMode || aiSearchResult || disableAutoCorrect || !searchQuery.trim()) {
-      return { correctedQuery: searchQuery.trim(), wasCorrected: false };
+    if (aiSearchMode || aiSearchResult || disableAutoCorrect || !debouncedQuery.trim()) {
+      return { correctedQuery: debouncedQuery.trim(), wasCorrected: false };
     }
-    return autoCorrectSearchText(searchQuery, vocabulary);
-  }, [searchQuery, vocabulary, aiSearchMode, aiSearchResult, disableAutoCorrect]);
+    return autoCorrectSearchText(debouncedQuery, vocabulary);
+  }, [debouncedQuery, vocabulary, aiSearchMode, aiSearchResult, disableAutoCorrect]);
 
   const filteredProducts = useMemo(() => {
     const minRateNum = Number(minRating);
@@ -195,7 +213,7 @@ export default function Products() {
     } else {
       const effectiveQuery = keywordCorrection.wasCorrected
         ? keywordCorrection.correctedQuery
-        : searchQuery.trim();
+        : debouncedQuery.trim();
 
       if (effectiveQuery) {
         relevanceScores = new Map();
@@ -231,7 +249,7 @@ export default function Products() {
     }
 
     return sorted;
-  }, [products, searchQuery, keywordCorrection, minRating, sortBy, aiSearchResult]);
+  }, [products, debouncedQuery, keywordCorrection, minRating, sortBy, aiSearchResult]);
 
   return (
     <>
@@ -256,99 +274,125 @@ export default function Products() {
       <section className="section">
         <div className="container">
           <div className="products-toolbar">
-            <div className="toolbar-top-row">
-              <div className="toolbar-search-wrap">
-                <SearchBar
-                  value={searchQuery}
-                  onChange={handleSearchChange}
-                  onSubmit={handleSearchSubmit}
-                  onClear={() => handleSearchChange('')}
-                  placeholder={
-                    aiSearchMode
-                      ? 'Try: "fragrance under 8000" or "laptop with high rating"...'
-                      : 'Search by product name, brand, or category...'
-                  }
-                  wide
-                />
-              </div>
-
-              <div className="ai-search-toggle-row">
+            <div className="mobile-filter-toggle-row">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ minHeight: '44px' }}
+                aria-expanded={mobileFiltersOpen}
+                onClick={() => setMobileFiltersOpen((prev) => !prev)}
+              >
+                <SlidersHorizontal size={15} aria-hidden="true" />
+                <span>{mobileFiltersOpen ? 'Hide Filters & Sort' : 'Filters & Sort'}</span>
+              </button>
+              {hasActiveFilters && (
                 <button
                   type="button"
-                  className={`ai-mode-btn ${aiSearchMode ? 'active' : ''}`}
-                  onClick={() => {
-                    setAiSearchMode((prev) => !prev);
-                    setAiSearchError('');
-                    if (aiSearchMode) setAiSearchResult(null);
-                  }}
+                  className="btn btn-ghost btn-sm"
+                  style={{ minHeight: '44px' }}
+                  onClick={handleClearFilters}
                 >
-                  <Sparkles size={15} aria-hidden="true" />
-                  <span>AI Smart Search</span>
+                  <RotateCcw size={14} aria-hidden="true" />
+                  <span>Reset</span>
                 </button>
-
-                {aiSearchMode && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => executeAiSearch(searchQuery)}
-                    disabled={aiSearching || searchQuery.trim().length < 2}
-                  >
-                    {aiSearching ? (
-                      <>
-                        <Loader2 size={14} className="spin-icon" aria-hidden="true" />
-                        <span>Searching...</span>
-                      </>
-                    ) : (
-                      <span>Search with AI</span>
-                    )}
-                  </button>
-                )}
-              </div>
-
-              <div className="toolbar-controls">
-                <select
-                  className="toolbar-select"
-                  value={minRating}
-                  onChange={(e) => setMinRating(e.target.value)}
-                  aria-label="Filter by minimum rating"
-                >
-                  <option value="0">All Ratings</option>
-                  <option value="4">4.0 Stars &amp; Up</option>
-                  <option value="3">3.0 Stars &amp; Up</option>
-                  <option value="2">2.0 Stars &amp; Up</option>
-                </select>
-
-                <select
-                  className="toolbar-select"
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
-                  aria-label="Sort products"
-                >
-                  <option value="default">Sort: Featured</option>
-                  <option value="price-asc">Price: Low to High</option>
-                  <option value="price-desc">Price: High to Low</option>
-                  <option value="alpha-asc">Alphabetical: A to Z</option>
-                  <option value="rating-desc">Highest Rated</option>
-                </select>
-
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={handleClearFilters}
-                  >
-                    <RotateCcw size={14} aria-hidden="true" />
-                    <span>Clear Filters</span>
-                  </button>
-                )}
-              </div>
+              )}
             </div>
 
-            <CategoryFilter
-              categories={categories}
-              selectedCategory={selectedCategory}
-              onSelectCategory={handleSelectCategory}
-            />
+            <div className={`toolbar-collapsible ${mobileFiltersOpen ? 'open' : ''}`}>
+              <div className="toolbar-top-row">
+                <div className="toolbar-search-wrap">
+                  <SearchBar
+                    value={searchQuery}
+                    onChange={handleSearchChange}
+                    onSubmit={handleSearchSubmit}
+                    onClear={() => handleSearchChange('')}
+                    placeholder={
+                      aiSearchMode
+                        ? 'Try: "fragrance under 8000" or "laptop with high rating"...'
+                        : 'Search by product name, brand, or category...'
+                    }
+                    wide
+                  />
+                </div>
+
+                <div className="ai-search-toggle-row">
+                  <button
+                    type="button"
+                    className={`ai-mode-btn ${aiSearchMode ? 'active' : ''}`}
+                    onClick={() => {
+                      setAiSearchMode((prev) => !prev);
+                      setAiSearchError('');
+                      if (aiSearchMode) setAiSearchResult(null);
+                    }}
+                  >
+                    <Sparkles size={15} aria-hidden="true" />
+                    <span>AI Smart Search</span>
+                  </button>
+
+                  {aiSearchMode && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => executeAiSearch(searchQuery)}
+                      disabled={aiSearching || searchQuery.trim().length < 2}
+                    >
+                      {aiSearching ? (
+                        <>
+                          <Loader2 size={14} className="spin-icon" aria-hidden="true" />
+                          <span>Searching...</span>
+                        </>
+                      ) : (
+                        <span>Search with AI</span>
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                <div className="toolbar-controls">
+                  <select
+                    className="toolbar-select"
+                    value={minRating}
+                    onChange={(e) => setMinRating(e.target.value)}
+                    aria-label="Filter by minimum rating"
+                  >
+                    <option value="0">All Ratings</option>
+                    <option value="4">4.0 Stars &amp; Up</option>
+                    <option value="3">3.0 Stars &amp; Up</option>
+                    <option value="2">2.0 Stars &amp; Up</option>
+                  </select>
+
+                  <select
+                    className="toolbar-select"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    aria-label="Sort products"
+                  >
+                    <option value="default">Sort: Featured</option>
+                    <option value="price-asc">Price: Low to High</option>
+                    <option value="price-desc">Price: High to Low</option>
+                    <option value="alpha-asc">Alphabetical: A to Z</option>
+                    <option value="rating-desc">Highest Rated</option>
+                  </select>
+
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleClearFilters}
+                    >
+                      <RotateCcw size={14} aria-hidden="true" />
+                      <span>Clear Filters</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <CategoryFilter
+                categories={categories}
+                selectedCategory={selectedCategory}
+                onSelectCategory={handleSelectCategory}
+              />
+            </div>
           </div>
 
           {aiSearchError && (

@@ -1,0 +1,18 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /cart
+Disallow: /checkout
+Disallow: /wishlist
+Disallow: /login
+Disallow: /signup
+Disallow: /forgot-password
+Disallow: /profile
+Disallow: /orders
+Disallow: /track-order
+Disallow: /order-success
+Disallow: /payment-failed
+Disallow: /api/
+Disallow: /.netlify/
+
+Sitemap: https://tarzoshub.netlify.app/sitemap.xml

@@ -58,7 +58,14 @@ function clampString(value, maxLength) {
  */
 export function generateOrderId() {
   const year = new Date().getFullYear();
-  const randomDigits = Math.floor(100000 + Math.random() * 900000);
+  let randomDigits = 0;
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    const arr = new Uint32Array(1);
+    globalThis.crypto.getRandomValues(arr);
+    randomDigits = 100000 + (arr[0] % 900000);
+  } else {
+    randomDigits = Math.floor(100000 + Math.random() * 900000);
+  }
   const suffix = Date.now().toString(36).slice(-4).toUpperCase();
   return `SE-${year}-${randomDigits}-${suffix}`;
 }

@@ -142,18 +142,15 @@ export default function Navbar() {
       <div className="header-top-row">
         <div className="container">
           <div className="navbar-inner">
-            <Link to="/" className="brand-link" aria-label="TARZOSPHERE AI Home">
-              <span className="brand-logo" aria-hidden="true">
-                <img
-                  src="/assets/aistudio/image_90cbec90.png"
-                  alt=""
-                  className="brand-logo-img"
-                />
-              </span>
-              <span className="brand-text-stack">
-                <span className="brand-wordmark">TARZOSPHERE</span>
-                <span className="brand-tagline">AI Store</span>
-              </span>
+            <Link to="/" className="brand-link" aria-label="TARZOSPHERE AI STORE Home">
+              <img
+                src="/assets/aistudio/image_61873b75.png"
+                alt="TARZOSPHERE AI STORE"
+                className="brand-logo-official"
+                width="145"
+                height="48"
+                decoding="async"
+              />
             </Link>
 
             <div className="header-search-wrap">

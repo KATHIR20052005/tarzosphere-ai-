@@ -686,6 +686,12 @@ function buildSupportReply(supportIntent, originalQuery) {
   };
 
   const entry = map[supportIntent];
+  const workflowMap = {
+    refund_return: 'refund_flow',
+    order_tracking: 'track_order_flow',
+    payment_info: 'payment_support_flow',
+    warranty_support: 'support_ticket_flow',
+  };
   return {
     reply: entry.reply,
     originalQuery,
@@ -694,6 +700,7 @@ function buildSupportReply(supportIntent, originalQuery) {
     corrections: [],
     matchType: 'exact',
     supportIntent,
+    workflow: workflowMap[supportIntent] || null,
     actionLinks: entry.actionLinks,
     activeFilters: {
       categories: [],
@@ -707,6 +714,7 @@ function buildSupportReply(supportIntent, originalQuery) {
     assistantMode: 'live_catalog',
     recommendedProductIds: [],
     recommendedProducts: [],
+    cardReasons: {},
     followUpSuggestions: entry.followUpSuggestions,
   };
 }

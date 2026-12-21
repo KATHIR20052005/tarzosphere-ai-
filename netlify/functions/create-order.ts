@@ -31,8 +31,10 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
     return jsonResponse(
       503,
       {
-        error:
-          'Razorpay environment variables are not configured yet. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Netlify Site Configuration → Environment variables and redeploy.',
+        code: creds.invalidKeyFormat ? 'RAZORPAY_INVALID_KEY' : 'RAZORPAY_NOT_CONFIGURED',
+        error: creds.invalidKeyFormat
+          ? 'RAZORPAY_KEY_ID format is invalid. It should start with "rzp_test_" or "rzp_live_". Update Netlify Environment Variables and redeploy.'
+          : 'Razorpay environment variables are not configured yet. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Netlify Site Configuration → Environment variables and redeploy.',
       },
       event
     );
@@ -81,7 +83,15 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
 
     // Safe retry: confirm ownership, total, and live payment status before creating a new order
     if (retryOrderId && existingRazorpayOrderId) {
-      const existingOrder = await fetchRazorpayOrderApi(existingRazorpayOrderId).catch(() => null);
+      let existingOrder = null;
+      try {
+        existingOrder = await fetchRazorpayOrderApi(existingRazorpayOrderId);
+      } catch (orderErr) {
+        if ((orderErr as HttpError)?.code === 'RAZORPAY_AUTH_FAILED') {
+          throw orderErr;
+        }
+        existingOrder = null;
+      }
       if (
         existingOrder &&
         existingOrder.notes?.userId === verifiedUser.uid &&
@@ -202,6 +212,7 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
       httpErr?.status || 500,
       {
         error: httpErr?.message || 'Unable to initialize Razorpay payment right now.',
+        code: httpErr?.code || '',
         isStockError: Boolean(httpErr?.isStockError),
       },
       event

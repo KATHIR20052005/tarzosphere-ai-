@@ -149,6 +149,88 @@ export default function ProductDetails() {
     }
   }, [product, id, requestedVariant, requestedColor, selectedVariantId]);
 
+  // Toggle mobile body spacing class when sticky PDP action bar is mounted
+  useEffect(() => {
+    if (!product) return undefined;
+    document.body.classList.add('has-pdp-sticky-bar');
+    return () => {
+      document.body.classList.remove('has-pdp-sticky-bar');
+    };
+  }, [product]);
+
+  // Inject dynamic SEO title, meta description, and Product + BreadcrumbList JSON-LD
+  useEffect(() => {
+    if (!product) return undefined;
+    const siteOrigin = 'https://tarzoshub.netlify.app';
+    const productUrl = `${siteOrigin}/products/${encodeURIComponent(String(product.id))}`;
+    document.title = `${product.title} — TARZOSPHERE AI STORE`;
+    const descEl = document.head.querySelector('meta[name="description"]');
+    if (descEl) {
+      descEl.setAttribute(
+        'content',
+        String(product.description || `Buy ${product.title} online at TARZOSPHERE AI STORE.`).slice(0, 155)
+      );
+    }
+
+    const inrPrice = Math.round((Number(product.price) || 0) * 84);
+    const jsonLd = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'Product',
+          name: product.title,
+          description: product.description,
+          image: product.image ? [product.image] : undefined,
+          sku: String(product.id),
+          brand: product.brand ? { '@type': 'Brand', name: product.brand } : undefined,
+          offers: {
+            '@type': 'Offer',
+            url: productUrl,
+            priceCurrency: 'INR',
+            price: inrPrice > 0 ? inrPrice : undefined,
+            availability:
+              product.inStock === false
+                ? 'https://schema.org/OutOfStock'
+                : 'https://schema.org/InStock',
+          },
+          aggregateRating:
+            Number(product.rating?.count) > 0
+              ? {
+                  '@type': 'AggregateRating',
+                  ratingValue: Number(product.rating?.rate || 0).toFixed(1),
+                  reviewCount: Number(product.rating?.count),
+                }
+              : undefined,
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Home', item: `${siteOrigin}/` },
+            { '@type': 'ListItem', position: 2, name: 'Products', item: `${siteOrigin}/products` },
+            {
+              '@type': 'ListItem',
+              position: 3,
+              name: formatCategoryName(product.category),
+              item: `${siteOrigin}/products?category=${encodeURIComponent(product.category)}`,
+            },
+            { '@type': 'ListItem', position: 4, name: product.title, item: productUrl },
+          ],
+        },
+      ],
+    };
+
+    const script = document.createElement('script');
+    script.type = 'application/ld+json';
+    script.id = 'product-jsonld';
+    script.textContent = JSON.stringify(jsonLd);
+    document.head.querySelector('#product-jsonld')?.remove();
+    document.head.appendChild(script);
+
+    return () => {
+      document.head.querySelector('#product-jsonld')?.remove();
+    };
+  }, [product]);
+
   const handleSelectVariant = (variant) => {
     if (!product || !variant || Number(variant.productId) !== Number(product.id)) {
       return;
@@ -290,6 +372,7 @@ export default function ProductDetails() {
                   alt={selectedColor ? `${product.title} — ${selectedColor}` : product.title}
                   missingColorLabel={variantMedia.missingColorLabel}
                   missingColorHex={resolvedVariant?.colorHex || ''}
+                  eager
                 />
               </div>
 
@@ -593,6 +676,29 @@ export default function ProductDetails() {
           </div>
         </section>
       )}
+
+      {/* Mobile sticky Add to Cart / Buy Now bar */}
+      <div className="pdp-mobile-sticky-bar" aria-label="Quick purchase actions">
+        <div className="pdp-mobile-sticky-price tabular-nums">{formatPrice(activePrice)}</div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!isVariantInStock || !hasAnyAvailableSize}
+          onClick={handleAddToCartClick}
+        >
+          <ShoppingCart size={15} aria-hidden="true" />
+          <span>{!isVariantInStock || !hasAnyAvailableSize ? 'Out of Stock' : 'Add to Cart'}</span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-buy-now"
+          disabled={!isVariantInStock || !hasAnyAvailableSize}
+          onClick={handleBuyNowClick}
+        >
+          <Zap size={15} aria-hidden="true" />
+          <span>Buy Now</span>
+        </button>
+      </div>
     </>
   );
 }

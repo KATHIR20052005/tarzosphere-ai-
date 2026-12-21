@@ -1,9 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  Pause,
+  Play,
   Cpu,
   Smartphone,
   Watch,
@@ -147,8 +149,18 @@ export default function Home() {
   const { user } = useAuth();
 
   const [activeSlide, setActiveSlide] = useState(0);
+  const [carouselPaused, setCarouselPaused] = useState(() => {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+    return false;
+  });
+  const touchStartXRef = useRef(null);
+
   const [todaysDeals, setTodaysDeals] = useState([]);
   const [bestSellers, setBestSellers] = useState([]);
+  const [trendingProducts, setTrendingProducts] = useState([]);
+  const [newArrivals, setNewArrivals] = useState([]);
   const [recentlyViewed, setRecentlyViewed] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -158,13 +170,32 @@ export default function Home() {
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterStatus, setNewsletterStatus] = useState({ type: '', text: '' });
 
-  // Auto-advance hero banner carousel every 6 seconds
+  // Auto-advance hero banner carousel every 6 seconds unless paused
   useEffect(() => {
+    if (carouselPaused) return undefined;
     const timer = window.setInterval(() => {
       setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length);
     }, 6000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [carouselPaused]);
+
+  const handleHeroTouchStart = (event) => {
+    touchStartXRef.current = event.touches?.[0]?.clientX ?? null;
+  };
+
+  const handleHeroTouchEnd = (event) => {
+    const startX = touchStartXRef.current;
+    const endX = event.changedTouches?.[0]?.clientX ?? null;
+    touchStartXRef.current = null;
+    if (startX == null || endX == null) return;
+    const delta = endX - startX;
+    if (Math.abs(delta) < 40) return;
+    if (delta < 0) {
+      setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length);
+    } else {
+      setActiveSlide((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length);
+    }
+  };
 
   const loadHomeData = async () => {
     setLoading(true);
@@ -194,6 +225,25 @@ export default function Home() {
         })
         .slice(0, 10);
       setBestSellers(rankedBestSellers);
+
+      // Trending Products: top 6 most reviewed real catalog items not already leading Today's Deals
+      const dealIds = new Set(rankedDeals.slice(0, 6).map((d) => String(d.id)));
+      const rankedTrending = [...allData]
+        .filter((item) => !dealIds.has(String(item.id)))
+        .sort((a, b) => (b.rating?.count || 0) - (a.rating?.count || 0))
+        .slice(0, 6);
+      setTrendingProducts(rankedTrending.length > 0 ? rankedTrending : allData.slice(0, 6));
+
+      // New Arrivals: newest Firestore additions first, then highest catalog IDs
+      const rankedNew = [...allData]
+        .sort((a, b) => {
+          const aCustom = a.source === 'firestore' ? 1 : 0;
+          const bCustom = b.source === 'firestore' ? 1 : 0;
+          if (aCustom !== bCustom) return bCustom - aCustom;
+          return (Number(b.id) || 0) - (Number(a.id) || 0);
+        })
+        .slice(0, 6);
+      setNewArrivals(rankedNew);
 
       // Recently Viewed Products: pulled directly from real browsing history
       if (Array.isArray(historyIds) && historyIds.length > 0) {
@@ -271,9 +321,21 @@ export default function Home() {
 
       <div className="container home-page-stack">
         {/* 3. Large Promotional Hero Banner Carousel */}
-        <section className="hero-banner-shell" aria-label="Featured promotions">
+        <section
+          className="hero-banner-shell"
+          aria-label="Featured promotions"
+          onTouchStart={handleHeroTouchStart}
+          onTouchEnd={handleHeroTouchEnd}
+        >
           <div className={`hero-slide theme-${slide.theme}`}>
-            <img src={slide.image} alt={slide.alt} className="hero-slide-bg" />
+            <img
+              src={slide.image}
+              alt={slide.alt}
+              className="hero-slide-bg"
+              loading={activeSlide === 0 ? 'eager' : 'lazy'}
+              decoding="async"
+              fetchPriority={activeSlide === 0 ? 'high' : 'auto'}
+            />
             <div className="hero-slide-scrim" aria-hidden="true" />
             <div className="hero-slide-content">
               <span className="hero-eyebrow">{slide.eyebrow}</span>
@@ -329,6 +391,14 @@ export default function Home() {
                 onClick={() => setActiveSlide(idx)}
               />
             ))}
+            <button
+              type="button"
+              className="hero-pause-btn"
+              aria-label={carouselPaused ? 'Play banner rotation' : 'Pause banner rotation'}
+              onClick={() => setCarouselPaused((prev) => !prev)}
+            >
+              {carouselPaused ? <Play size={11} aria-hidden="true" /> : <Pause size={11} aria-hidden="true" />}
+            </button>
           </div>
         </section>
 
@@ -427,6 +497,46 @@ export default function Home() {
 
           {loading ? <Loader count={5} /> : !error ? <ProductGrid products={bestSellers} /> : null}
         </section>
+
+        {/* 5b. Trending Products (real review volume) */}
+        {!error && (loading || trendingProducts.length > 0) && (
+          <section className="shelf-card">
+            <div className="shelf-header">
+              <div className="shelf-header-left">
+                <span className="shelf-kicker">Popular Right Now</span>
+                <h2 className="shelf-title">Trending Products</h2>
+                <p className="shelf-subtitle">
+                  Most reviewed items shoppers are exploring across departments.
+                </p>
+              </div>
+              <Link to="/products?sort=rating" className="shelf-view-all">
+                <span>View All</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
+            {loading ? <Loader count={6} /> : <ProductGrid products={trendingProducts} />}
+          </section>
+        )}
+
+        {/* 5c. New Arrivals (latest catalog entries) */}
+        {!error && (loading || newArrivals.length > 0) && (
+          <section className="shelf-card">
+            <div className="shelf-header">
+              <div className="shelf-header-left">
+                <span className="shelf-kicker">Just Landed</span>
+                <h2 className="shelf-title">New Arrivals</h2>
+                <p className="shelf-subtitle">
+                  Latest additions to the TarzoSphere catalog.
+                </p>
+              </div>
+              <Link to="/products" className="shelf-view-all">
+                <span>Explore Store</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
+            {loading ? <Loader count={6} /> : <ProductGrid products={newArrivals} />}
+          </section>
+        )}
 
         {/* 6. Featured Categories */}
         <section id="categories" className="shelf-card">
@@ -548,6 +658,8 @@ export default function Home() {
             <img
               src={promoHomeDeals}
               alt="Curated home living lamp, fragrance bottle, skincare, and office seating"
+              loading="lazy"
+              decoding="async"
             />
           </div>
         </section>

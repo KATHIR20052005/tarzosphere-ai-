@@ -1,7 +1,15 @@
 import { auth } from '../firebase/config';
 
 const RAZORPAY_CHECKOUT_SCRIPT_URL = 'https://checkout.razorpay.com/v1/checkout.js';
-const PUBLIC_RAZORPAY_KEY_ID = (import.meta.env?.VITE_RAZORPAY_KEY_ID || '').trim();
+function cleanPublicKey(value) {
+  return String(value || '')
+    .replace(/[\u200B-\u200D\uFEFF\r\n]/g, '')
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim();
+}
+
+const PUBLIC_RAZORPAY_KEY_ID = cleanPublicKey(import.meta.env?.VITE_RAZORPAY_KEY_ID);
 
 const PAYMENT_ENDPOINTS = {
   config: {
@@ -27,8 +35,10 @@ function isLikelyNetlifyHost() {
 }
 
 export function getPublicRazorpayKeyId(serverKeyId) {
-  const fromServer = typeof serverKeyId === 'string' ? serverKeyId.trim() : '';
-  return PUBLIC_RAZORPAY_KEY_ID || fromServer;
+  // Always prefer the public key returned by the backend that created the Razorpay order
+  // so an outdated VITE_RAZORPAY_KEY_ID build value can never mismatch the server's order.
+  const fromServer = cleanPublicKey(serverKeyId);
+  return fromServer || PUBLIC_RAZORPAY_KEY_ID;
 }
 
 /**
@@ -346,9 +356,9 @@ export async function openRazorpayCheckout({
       key: resolvedKeyId,
       amount: amountPaise,
       currency,
-      name: 'TarzoSphere',
+      name: 'TARZOSPHERE AI STORE',
       description: `Order ${internalOrderId}`,
-      image: `${window.location.origin}/assets/aistudio/image_90cbec90.png`,
+      image: `${window.location.origin}/assets/brand/tarzo-favicon.svg`,
       order_id: razorpayOrderId,
       prefill: {
         name: customer.fullName || '',

@@ -12,6 +12,7 @@ export default function ProductImage({
   imgStyle,
   missingColorLabel = '',
   missingColorHex = '',
+  eager = false,
 }) {
   const [hasError, setHasError] = useState(false);
 
@@ -50,7 +51,9 @@ export default function ProductImage({
       alt={alt}
       className={className}
       style={imgStyle}
-      loading="lazy"
+      loading={eager ? 'eager' : 'lazy'}
+      decoding="async"
+      fetchPriority={eager ? 'high' : 'auto'}
       referrerPolicy="no-referrer"
       onError={() => setHasError(true)}
     />

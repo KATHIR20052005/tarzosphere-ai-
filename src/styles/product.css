@@ -94,13 +94,40 @@
 }
 
 /* ==========================================================================
-   Product Grid: Desktop 5 / Tablet 3 / Mobile 2
+   Product Grid: Adaptive 1 / 2 / 3 / 4 / 5 / 6 / 7 columns
    ========================================================================== */
+
+.mobile-filter-toggle-row {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.toolbar-collapsible {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
 
 .product-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
+  gap: 14px;
+}
+
+@media (min-width: 1480px) {
+  .product-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
+@media (min-width: 1780px) {
+  .product-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 16px;
+  }
 }
 
 .product-card {
@@ -124,8 +151,11 @@
 
 .product-image-stage {
   position: relative;
-  height: 196px;
-  padding: 16px;
+  aspect-ratio: 4 / 3;
+  min-height: 164px;
+  max-height: 224px;
+  width: 100%;
+  padding: 14px;
   background-color: #FFFFFF;
   border-bottom: 1px solid #F0F0F0;
   display: flex;
@@ -641,6 +671,10 @@
   min-height: 44px;
   padding: 10px 24px;
   font-size: 14px;
+}
+
+.pdp-mobile-sticky-bar {
+  display: none;
 }
 
 .pdp-perks {

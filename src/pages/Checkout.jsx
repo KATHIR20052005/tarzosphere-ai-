@@ -116,6 +116,7 @@ export default function Checkout() {
   const [paymentConfig, setPaymentConfig] = useState({
     loaded: false,
     configured: false,
+    invalidKeyFormat: false,
     mode: 'unconfigured',
     codEnabled: true,
   });
@@ -127,6 +128,14 @@ export default function Checkout() {
   const [statusStep, setStatusStep] = useState('');
   const [submitError, setSubmitError] = useState('');
 
+  const isNetlifyHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname.toLowerCase().endsWith('.netlify.app') ||
+      window.location.hostname.toLowerCase().endsWith('.netlify.live'));
+  const configLocationLabel = isNetlifyHost
+    ? 'Netlify Environment Variables'
+    : 'Settings → Secrets';
+
   // Load non-secret Razorpay configuration availability from server
   useEffect(() => {
     let active = true;
@@ -136,6 +145,7 @@ export default function Checkout() {
         setPaymentConfig({
           loaded: true,
           configured: Boolean(cfg?.configured),
+          invalidKeyFormat: Boolean(cfg?.invalidKeyFormat),
           mode: cfg?.mode || 'unconfigured',
           codEnabled: cfg?.codEnabled !== false,
         });
@@ -145,6 +155,7 @@ export default function Checkout() {
         setPaymentConfig({
           loaded: true,
           configured: false,
+          invalidKeyFormat: false,
           mode: 'unconfigured',
           codEnabled: true,
         });
@@ -293,8 +304,9 @@ export default function Checkout() {
 
   const handleOnlineRazorpayFlow = async () => {
     if (!paymentConfig.configured) {
-      const msg =
-        'Online payment is not configured yet. Set your public VITE_RAZORPAY_KEY_ID and server-side Razorpay credentials in Netlify Environment Variables (and redeploy) — or switch to Cash on Delivery to place your order now.';
+      const msg = paymentConfig.invalidKeyFormat
+        ? `The configured Razorpay Key ID format is invalid. Update it in ${configLocationLabel} — or switch to Cash on Delivery.`
+        : `Online payment is not configured yet. Add your Razorpay credentials in ${configLocationLabel} — or switch to Cash on Delivery to place your order now.`;
       setSubmitError(msg);
       showToast('Online payment setup pending.', 'info');
       return;
@@ -606,10 +618,24 @@ export default function Checkout() {
                   <div className="alert-banner warning" role="status">
                     <AlertCircle size={18} aria-hidden="true" />
                     <span>
-                      <strong>Razorpay setup pending:</strong> Configure{' '}
-                      <code>VITE_RAZORPAY_KEY_ID</code> and your server-side Razorpay credentials
-                      in Netlify Environment Variables (and redeploy) to enable UPI, Card, Net
-                      Banking, and Wallet payments. Cash on Delivery is available right now.
+                      <strong>
+                        {paymentConfig.invalidKeyFormat
+                          ? 'Razorpay key format invalid:'
+                          : 'Razorpay setup pending:'}
+                      </strong>{' '}
+                      {paymentConfig.invalidKeyFormat ? (
+                        <>
+                          Check your Razorpay Key ID format in{' '}
+                          <strong>{configLocationLabel}</strong>.
+                        </>
+                      ) : (
+                        <>
+                          Configure your Razorpay Key ID and server-side secret in{' '}
+                          <strong>{configLocationLabel}</strong> to enable UPI, Card, Net Banking,
+                          and Wallet payments.
+                        </>
+                      )}{' '}
+                      Cash on Delivery is available right now.
                     </span>
                   </div>
                 )}
@@ -802,9 +828,10 @@ export default function Checkout() {
                     >
                       <AlertCircle size={18} aria-hidden="true" />
                       <span style={{ flex: 1, minWidth: '200px' }}>
-                        <strong>Online payment requires Razorpay configuration:</strong> Configure{' '}
-                        <code>VITE_RAZORPAY_KEY_ID</code> and your server-side Razorpay credentials
-                        in <strong>Netlify Environment Variables</strong> and redeploy your site.
+                        <strong>Online payment requires Razorpay configuration:</strong> Configure
+                        your Razorpay Key ID and server-side secret in{' '}
+                        <strong>{configLocationLabel}</strong>
+                        {isNetlifyHost ? ' and redeploy your site.' : '.'}
                       </span>
                       <button
                         type="button"

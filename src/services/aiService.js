@@ -3,8 +3,16 @@ import { fetchStockAdjustments } from './stockService';
 import { runLocalJrAssistant, runLocalSmartSearch } from './jrCatalogEngine';
 
 const RETRYABLE_STATUSES = new Set([404, 405, 408, 429, 500, 502, 503, 504]);
-// Remember when running on static hosting (e.g., Netlify) without /api/* backend so future messages are instant
-let backendApiUnavailable = false;
+
+function isLikelyNetlifyHost() {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  return host.endsWith('.netlify.app') || host.endsWith('.netlify.live');
+}
+
+function endpointOrder(apiUrl, netlifyUrl) {
+  return isLikelyNetlifyHost() ? [netlifyUrl, apiUrl] : [apiUrl, netlifyUrl];
+}
 
 function friendlyHttpError(status, serverMessage) {
   if (serverMessage && typeof serverMessage === 'string' && !/^request failed/i.test(serverMessage)) {
@@ -81,48 +89,56 @@ export async function searchProductsApi(params = {}) {
   if (params.sort) qs.set('sort', String(params.sort));
   if (params.limit != null) qs.set('limit', String(params.limit));
 
-  if (!backendApiUnavailable) {
+  const urls = endpointOrder(
+    `/api/products/search?${qs.toString()}`,
+    `/.netlify/functions/search-products?${qs.toString()}`
+  );
+  for (const url of urls) {
     try {
-      return await fetchJsonWithTimeout(`/api/products/search?${qs.toString()}`, { method: 'GET' }, 8000);
-    } catch (err) {
-      if (err?.isStaticHost || err?.status === 404 || err?.status === 405) {
-        backendApiUnavailable = true;
-      }
+      return await fetchJsonWithTimeout(url, { method: 'GET' }, 8000);
+    } catch {
+      // Try alternate endpoint or browser fallback
     }
   }
-  const local = await runLocalSmartSearch({ query: params.q || params.category || '' });
-  return local;
+  return runLocalSmartSearch({ query: params.q || params.category || '' });
 }
 
 /**
  * Send a conversational shopping question to JR.
- * Uses the server Gemini endpoint when available, and seamlessly falls back to the
- * browser live-catalog JR engine on static hosts (Netlify), 404/HTML, 502/503/504, timeout, or offline blips.
+ * Calls /api/ai/chat (Express) or /.netlify/functions/jr-chat (Netlify), with live catalog fallback.
  */
-export async function sendAiChatMessage({ message, history = [], customProducts = [] }) {
-  if (!backendApiUnavailable) {
+export async function sendAiChatMessage({
+  message,
+  history = [],
+  conversationContext = {},
+  customProducts = [],
+}) {
+  const stockAdjustments = await fetchStockAdjustments().catch(() => ({}));
+  const payload = JSON.stringify({
+    message,
+    history,
+    conversationContext,
+    customProducts: customProducts.slice(0, 80),
+    stockAdjustments,
+  });
+
+  const urls = endpointOrder('/api/ai/chat', '/.netlify/functions/jr-chat');
+  for (const url of urls) {
     try {
-      const stockAdjustments = await fetchStockAdjustments().catch(() => ({}));
       return await fetchJsonWithTimeout(
-        '/api/ai/chat',
+        url,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            message,
-            history,
-            customProducts: customProducts.slice(0, 80),
-            stockAdjustments,
-          }),
+          body: payload,
         },
-        12000
+        14000
       );
     } catch (err) {
       if (err?.isStaticHost || err?.status === 404 || err?.status === 405) {
-        backendApiUnavailable = true;
+        continue;
       }
-      // Fall through cleanly to the real live-catalog JR engine so customers always get accurate answers
-      console.warn('[JR] Falling back to live catalog engine:', err?.message || err);
+      console.warn('[JR] Falling back after endpoint error:', err?.message || err);
     }
   }
 
@@ -130,31 +146,68 @@ export async function sendAiChatMessage({ message, history = [], customProducts 
 }
 
 /**
- * Execute natural-language AI smart search against the live product catalog.
+ * Visual image product search — sends an image in memory (never stored) to Gemini.
  */
-export async function runAiSmartSearchRequest({ query, customProducts = [] }) {
-  if (!backendApiUnavailable) {
+export async function sendAiImageSearchRequest({
+  imageBase64,
+  mimeType,
+  userHint = '',
+  customProducts = [],
+}) {
+  const stockAdjustments = await fetchStockAdjustments().catch(() => ({}));
+  const payload = JSON.stringify({
+    imageBase64,
+    mimeType,
+    userHint,
+    customProducts: customProducts.slice(0, 80),
+    stockAdjustments,
+  });
+
+  const urls = endpointOrder('/api/ai/image-search', '/.netlify/functions/image-search');
+  let lastErr = null;
+  for (const url of urls) {
     try {
-      const stockAdjustments = await fetchStockAdjustments().catch(() => ({}));
       return await fetchJsonWithTimeout(
-        '/api/ai/search',
+        url,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            query,
-            customProducts: customProducts.slice(0, 80),
-            stockAdjustments,
-          }),
+          body: payload,
         },
-        12000
+        18000
       );
     } catch (err) {
+      lastErr = err;
       if (err?.isStaticHost || err?.status === 404 || err?.status === 405) {
-        backendApiUnavailable = true;
+        continue;
       }
-      console.warn('[SmartSearch] Falling back to live catalog engine:', err?.message || err);
+      throw err;
     }
+  }
+  throw lastErr || new Error('Image search is temporarily unavailable right now.');
+}
+
+/**
+ * Execute natural-language AI smart search against the live product catalog.
+ */
+export async function runAiSmartSearchRequest({ query, customProducts = [] }) {
+  try {
+    const stockAdjustments = await fetchStockAdjustments().catch(() => ({}));
+    return await fetchJsonWithTimeout(
+      '/api/ai/search',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query,
+          customProducts: customProducts.slice(0, 80),
+          stockAdjustments,
+        }),
+      },
+      12000
+    );
+  } catch (err) {
+    console.warn('[SmartSearch] Falling back to live catalog engine:', err?.message || err);
   }
 
   return runLocalSmartSearch({ query });
@@ -314,37 +367,32 @@ export async function analyzeProductReviewsRequest({ productTitle, reviews }) {
     return analyzeReviewsLocally({ productTitle, reviews: [] });
   }
 
-  if (!backendApiUnavailable) {
-    try {
-      const data = await fetchJsonWithTimeout(
-        '/api/ai/reviews/analyze',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            productTitle,
-            reviews: safeReviews.map((r) => ({
-              rating: Number(r.rating),
-              comment: String(r.comment || ''),
-              userName: String(r.userName || ''),
-            })),
-          }),
-        },
-        12000
-      );
-      if (data && typeof data === 'object' && data.sentimentCounts) {
-        return {
-          ...data,
-          productTitle: String(productTitle || '').trim(),
-          source: 'ai',
-        };
-      }
-    } catch (err) {
-      if (err?.isStaticHost || err?.status === 404 || err?.status === 405) {
-        backendApiUnavailable = true;
-      }
-      console.warn('[Reviews] Falling back to verified review summary:', err?.message || err);
+  try {
+    const data = await fetchJsonWithTimeout(
+      '/api/ai/reviews/analyze',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productTitle,
+          reviews: safeReviews.map((r) => ({
+            rating: Number(r.rating),
+            comment: String(r.comment || ''),
+            userName: String(r.userName || ''),
+          })),
+        }),
+      },
+      12000
+    );
+    if (data && typeof data === 'object' && data.sentimentCounts) {
+      return {
+        ...data,
+        productTitle: String(productTitle || '').trim(),
+        source: 'ai',
+      };
     }
+  } catch (err) {
+    console.warn('[Reviews] Falling back to verified review summary:', err?.message || err);
   }
 
   return analyzeReviewsLocally({ productTitle, reviews: safeReviews });
@@ -401,6 +449,31 @@ export async function generateProductDescriptionRequest({
       category,
       specifications,
     }),
+  });
+  return parseJsonResponse(response);
+}
+
+/**
+ * Admin-only: generate business insights strictly from live store & catalog metrics.
+ */
+export async function fetchAdminBusinessInsights({
+  stats,
+  lowStockProducts = [],
+  topCategories = [],
+}) {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Please sign in as an administrator.');
+  }
+  const idToken = await currentUser.getIdToken();
+
+  const response = await fetch('/api/ai/admin-insights', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ stats, lowStockProducts, topCategories }),
   });
   return parseJsonResponse(response);
 }

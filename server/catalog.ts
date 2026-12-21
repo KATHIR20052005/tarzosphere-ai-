@@ -1,3 +1,10 @@
+export interface ServerProductReview {
+  rating: number;
+  comment: string;
+  reviewerName: string;
+  date: string;
+}
+
 export interface ServerProduct {
   id: number | string;
   title: string;
@@ -6,12 +13,18 @@ export interface ServerProduct {
   brand?: string;
   priceUsd: number;
   priceInr: number;
+  originalPriceInr?: number;
+  discountPercentage?: number;
   rating: { rate: number; count: number };
   stockCount: number;
   inStock: boolean;
   image: string;
   images?: string[];
   colors: string[];
+  warrantyInformation?: string;
+  shippingInformation?: string;
+  returnPolicy?: string;
+  reviews?: ServerProductReview[];
   source: 'dummyjson' | 'firestore';
 }
 
@@ -29,12 +42,16 @@ interface DummyJsonProduct {
   category?: string;
   brand?: string;
   price?: number;
+  discountPercentage?: number;
   rating?: number;
   stock?: number;
   availabilityStatus?: string;
+  warrantyInformation?: string;
+  shippingInformation?: string;
+  returnPolicy?: string;
   thumbnail?: string;
   images?: string[];
-  reviews?: Array<{ rating?: number; comment?: string }>;
+  reviews?: Array<{ rating?: number; comment?: string; reviewerName?: string; date?: string }>;
 }
 
 /**
@@ -56,12 +73,28 @@ export async function getBaseCatalogProducts(): Promise<ServerProduct[]> {
 
     cachedProducts = rawItems.map((item) => {
       const priceUsd = Number(item.price) || 0;
+      const priceInr = Math.round(priceUsd * USD_TO_INR_RATE);
+      const rawDiscount = Number(item.discountPercentage) || 0;
+      const discountPercentage =
+        rawDiscount > 0 && rawDiscount < 95 ? Number(rawDiscount.toFixed(1)) : 0;
+      const originalPriceInr =
+        discountPercentage > 0
+          ? Math.round(priceInr / (1 - discountPercentage / 100))
+          : undefined;
       const numId = Number(item.id);
       const stockCount = Math.max(0, Math.round(Number(item.stock ?? 0)));
       const images = Array.isArray(item.images)
         ? item.images.filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
         : [];
       const thumbnail = typeof item.thumbnail === 'string' ? item.thumbnail.trim() : '';
+      const reviews: ServerProductReview[] = Array.isArray(item.reviews)
+        ? item.reviews.slice(0, 12).map((r) => ({
+            rating: Number(r.rating) || 0,
+            comment: String(r.comment || '').slice(0, 400),
+            reviewerName: String(r.reviewerName || 'Customer').slice(0, 80),
+            date: String(r.date || ''),
+          }))
+        : [];
 
       return {
         id: numId,
@@ -70,16 +103,22 @@ export async function getBaseCatalogProducts(): Promise<ServerProduct[]> {
         category: String(item.category || 'general'),
         brand: typeof item.brand === 'string' ? item.brand.trim() : undefined,
         priceUsd,
-        priceInr: Math.round(priceUsd * USD_TO_INR_RATE),
+        priceInr,
+        ...(originalPriceInr ? { originalPriceInr } : {}),
+        ...(discountPercentage > 0 ? { discountPercentage } : {}),
         rating: {
           rate: Number(item.rating) || 0,
-          count: Array.isArray(item.reviews) ? item.reviews.length : 0,
+          count: reviews.length,
         },
         stockCount,
         inStock: stockCount > 0 && item.availabilityStatus !== 'Out of Stock',
         image: thumbnail || images[0] || '',
         images: images.length > 0 ? images : thumbnail ? [thumbnail] : [],
         colors: [],
+        ...(item.warrantyInformation ? { warrantyInformation: String(item.warrantyInformation).slice(0, 120) } : {}),
+        ...(item.shippingInformation ? { shippingInformation: String(item.shippingInformation).slice(0, 120) } : {}),
+        ...(item.returnPolicy ? { returnPolicy: String(item.returnPolicy).slice(0, 120) } : {}),
+        reviews,
         source: 'dummyjson' as const,
       };
     });

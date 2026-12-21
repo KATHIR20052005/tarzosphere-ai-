@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="TARZOSPHERE AI STORE">
+  <rect width="128" height="128" rx="26" fill="#2874F0"/>
+  <path d="M24 38h58v16H62v50H44V54H24V38z" fill="#FFFFFF"/>
+  <path d="M18 89c8 18 52 14 78-11 16-15 21-31 11-39-5-4-12-4-19-2 5 1 9 4 10 8 4 12-10 31-31 44-19 12-38 14-44 4-2-3-2-7-1-11-3 3-5 5-4 7z" fill="#FFE500"/>
+  <path d="M97 16l4 11 11 4-11 4-4 11-4-11-11-4 11-4 4-11z" fill="#FFE500"/>
+</svg>

@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, Test, Audit & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: TypeScript typecheck
+        run: bun run lint
+
+      - name: Run unit & security tests
+        run: bun run test
+
+      - name: Dependency security audit
+        run: bun audit
+
+      - name: Production Vite build
+        run: bun run build
+
+      - name: Verify Netlify Functions bundle cleanly
+        run: |
+          npx esbuild netlify/functions/create-order.ts netlify/functions/verify-payment.ts netlify/functions/payment-config.ts netlify/functions/webhook.ts \
+            --bundle --platform=node --format=cjs --outdir=/tmp/nf-check --external:node:*
+
+      - name: Scan frontend bundle for exposed secrets
+        run: |
+          if grep -rnE "RAZORPAY_KEY_SECRET|RAZORPAY_WEBHOOK_SECRET|rzp_live_|rzp_test_" dist/; then
+            echo "ERROR: Potential Razorpay secret or key literal detected in dist/."
+            exit 1
+          fi
+          echo "Frontend bundle secret scan passed."

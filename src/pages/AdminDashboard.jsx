@@ -14,6 +14,7 @@ import {
   Mail,
   MapPin,
   Download,
+  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -25,7 +26,13 @@ import {
   getAllContactMessagesAdmin,
 } from '../services/adminService';
 import { formatOrderDate } from '../services/orderService';
-import { formatInr, getColorHex, getProductVariantMedia } from '../services/productService';
+import {
+  formatInr,
+  getAllProducts,
+  getColorHex,
+  getProductVariantMedia,
+} from '../services/productService';
+import { fetchAdminBusinessInsights } from '../services/aiService';
 import { getOrderStatusMeta } from './Orders';
 import ProductImage from '../components/ProductImage';
 import AdminCatalogStudio from '../components/AdminCatalogStudio';
@@ -122,6 +129,12 @@ export default function AdminDashboard() {
   const [customerSearch, setCustomerSearch] = useState('');
   const [messageSearch, setMessageSearch] = useState('');
 
+  // Admin AI Business Insights (read-only draft generated from live metrics)
+  const [catalogSnapshot, setCatalogSnapshot] = useState([]);
+  const [insightsDraft, setInsightsDraft] = useState(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
+  const [insightsError, setInsightsError] = useState('');
+
   const loadDashboardData = useCallback(async (isManualRefresh = false) => {
     if (isManualRefresh) {
       setRefreshing(true);
@@ -131,14 +144,16 @@ export default function AdminDashboard() {
     setError('');
 
     try {
-      const [ordersData, customersData, messagesData] = await Promise.all([
+      const [ordersData, customersData, messagesData, productsData] = await Promise.all([
         getAllOrdersAdmin(),
         getAllCustomersAdmin(),
         getAllContactMessagesAdmin(),
+        getAllProducts().catch(() => []),
       ]);
       setOrders(ordersData);
       setCustomers(customersData);
       setMessages(messagesData);
+      setCatalogSnapshot(Array.isArray(productsData) ? productsData : []);
     } catch (err) {
       console.error('Failed to load admin dashboard data:', err);
       setError(
@@ -242,6 +257,73 @@ export default function AdminDashboard() {
       totalMessages: messages.length,
     };
   }, [orders, customerSummaries, messages]);
+
+  const inventoryMetrics = useMemo(() => {
+    const lowStockProducts = catalogSnapshot
+      .filter((p) => {
+        const sc = Number(p.stockCount ?? p.stock ?? 0);
+        return sc > 0 && sc <= 10;
+      })
+      .sort((a, b) => Number(a.stockCount ?? a.stock ?? 0) - Number(b.stockCount ?? b.stock ?? 0))
+      .slice(0, 10)
+      .map((p) => ({
+        id: String(p.id),
+        title: String(p.title || ''),
+        stockCount: Number(p.stockCount ?? p.stock ?? 0),
+      }));
+
+    const outOfStockCount = catalogSnapshot.filter(
+      (p) => p.inStock === false || Number(p.stockCount ?? p.stock ?? 0) <= 0
+    ).length;
+
+    const catMap = new Map();
+    catalogSnapshot.forEach((p) => {
+      const cat = String(p.category || 'general');
+      const cur = catMap.get(cat) || { category: cat, count: 0, totalPriceInr: 0 };
+      cur.count += 1;
+      cur.totalPriceInr += Number(p.priceInr ?? Math.round((Number(p.price) || 0) * 84));
+      catMap.set(cat, cur);
+    });
+    const topCategories = Array.from(catMap.values())
+      .map((c) => ({
+        category: c.category,
+        count: c.count,
+        avgPriceInr: c.count > 0 ? Math.round(c.totalPriceInr / c.count) : 0,
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8);
+
+    return {
+      totalProducts: catalogSnapshot.length,
+      lowStockProducts,
+      outOfStockCount,
+      topCategories,
+    };
+  }, [catalogSnapshot]);
+
+  const handleGenerateInsights = useCallback(async () => {
+    setInsightsLoading(true);
+    setInsightsError('');
+    try {
+      const result = await fetchAdminBusinessInsights({
+        stats: {
+          totalOrders: kpis.totalOrders,
+          totalRevenueInr: kpis.grossRevenueInr,
+          pendingOrders: kpis.pendingCount,
+          cancelledOrders: kpis.cancelledCount,
+          totalProducts: inventoryMetrics.totalProducts,
+          outOfStockCount: inventoryMetrics.outOfStockCount,
+        },
+        lowStockProducts: inventoryMetrics.lowStockProducts,
+        topCategories: inventoryMetrics.topCategories,
+      });
+      setInsightsDraft(result);
+    } catch (err) {
+      setInsightsError(err?.message || 'Unable to generate AI insights right now.');
+    } finally {
+      setInsightsLoading(false);
+    }
+  }, [kpis, inventoryMetrics]);
 
   const selectedCustomerSummary = useMemo(() => {
     if (!selectedCustomerUid) return null;
@@ -483,6 +565,72 @@ export default function AdminDashboard() {
                   <div className="admin-kpi-sub">Customer inquiries</div>
                 </div>
               </div>
+
+              {/* Admin AI Business Insights (human-reviewed draft only) */}
+              <section className="admin-ai-insights-card" aria-label="AI Business Insights">
+                <div className="admin-ai-insights-head">
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: '16px', display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                      <Sparkles size={17} style={{ color: '#2874F0' }} aria-hidden="true" />
+                      <span>AI Store Insights (Draft)</span>
+                    </h2>
+                    <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748b' }}>
+                      Generated strictly from live Firestore orders and catalog inventory. Review before acting.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={handleGenerateInsights}
+                    disabled={insightsLoading}
+                  >
+                    <Sparkles size={14} aria-hidden="true" />
+                    <span>{insightsLoading ? 'Analyzing...' : insightsDraft ? 'Refresh Draft' : 'Generate AI Insights'}</span>
+                  </button>
+                </div>
+
+                <div className="admin-ai-insights-grid">
+                  <div className="admin-ai-metric">
+                    <small>Catalog Products</small>
+                    <strong className="tabular-nums">{inventoryMetrics.totalProducts}</strong>
+                  </div>
+                  <div className="admin-ai-metric">
+                    <small>Low Stock (≤10 left)</small>
+                    <strong className="tabular-nums" style={{ color: inventoryMetrics.lowStockProducts.length > 0 ? '#b45309' : '#15803d' }}>
+                      {inventoryMetrics.lowStockProducts.length}
+                    </strong>
+                  </div>
+                  <div className="admin-ai-metric">
+                    <small>Out of Stock</small>
+                    <strong className="tabular-nums" style={{ color: inventoryMetrics.outOfStockCount > 0 ? '#b91c1c' : '#15803d' }}>
+                      {inventoryMetrics.outOfStockCount}
+                    </strong>
+                  </div>
+                </div>
+
+                {insightsError && (
+                  <div className="alert alert-error" style={{ marginBottom: 0 }}>
+                    <AlertCircle size={15} aria-hidden="true" />
+                    <span>{insightsError}</span>
+                  </div>
+                )}
+
+                {insightsDraft && (
+                  <div className="admin-ai-draft-box">
+                    <p>{insightsDraft.summary}</p>
+                    {Array.isArray(insightsDraft.recommendations) && insightsDraft.recommendations.length > 0 && (
+                      <ul>
+                        {insightsDraft.recommendations.map((rec, i) => (
+                          <li key={i}>{rec}</li>
+                        ))}
+                      </ul>
+                    )}
+                    <small style={{ display: 'block', marginTop: '8px', color: '#64748b' }}>
+                      Source: {insightsDraft.source === 'gemini_ai' ? 'Gemini AI (live metrics)' : 'Deterministic live metrics'}
+                    </small>
+                  </div>
+                )}
+              </section>
 
               {/* Section Switcher Tabs */}
               <div className="admin-tabs-bar" role="tablist" aria-label="Admin sections">

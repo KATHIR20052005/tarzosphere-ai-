@@ -128,8 +128,9 @@ function saveLedgerToDisk(): void {
 
 function cleanEnvSecret(raw: string | undefined): string {
   return String(raw || '')
+    .replace(/[\u200B-\u200D\uFEFF\r\n]/g, '')
     .trim()
-    .replace(/^["']|["']$/g, '')
+    .replace(/^["']+|["']+$/g, '')
     .trim();
 }
 
@@ -137,12 +138,18 @@ export function getRazorpayCredentials() {
   const keyId = cleanEnvSecret(process.env.RAZORPAY_KEY_ID);
   const keySecret = cleanEnvSecret(process.env.RAZORPAY_KEY_SECRET);
   const webhookSecret = cleanEnvSecret(process.env.RAZORPAY_WEBHOOK_SECRET);
-  const isPlaceholder = (val: string) =>
-    !val ||
-    val.includes('your_test_key') ||
-    val.includes('your_webhook_secret') ||
-    val.includes('YOUR_') ||
-    val.includes('MY_');
+  const isPlaceholder = (val: string) => {
+    if (!val) return true;
+    const low = val.toLowerCase();
+    return (
+      low.includes('your_test_key') ||
+      low.includes('your_key_id') ||
+      low.includes('your_secret') ||
+      low.includes('your_webhook_secret') ||
+      val.startsWith('YOUR_') ||
+      val.startsWith('MY_')
+    );
+  };
 
   const rawValidKeyId = isPlaceholder(keyId) ? '' : keyId;
   const hasValidKeyPrefix =
@@ -175,6 +182,7 @@ export function getPublicPaymentConfig() {
   const creds = getRazorpayCredentials();
   return {
     configured: creds.configured,
+    invalidKeyFormat: creds.invalidKeyFormat,
     webhookConfigured: creds.webhookConfigured,
     mode: creds.mode,
     currency: 'INR',
@@ -228,7 +236,7 @@ export function getMethodLabel(
 }
 
 function getAuthHeader(keyId: string, keySecret: string): string {
-  return `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
+  return `Basic ${Buffer.from(`${keyId}:${keySecret}`, 'utf8').toString('base64')}`;
 }
 
 /**
@@ -503,6 +511,10 @@ export async function createRazorpayOrderApi(params: {
       `Razorpay Orders API returned status ${res.status}.`;
     const isAuthError =
       res.status === 401 || rawDesc.toLowerCase().includes('authentication failed');
+    const mode = keyId.startsWith('rzp_live_') ? 'live' : 'test';
+    console.error(
+      `[Razorpay] POST /orders failed status=${res.status} mode=${mode} code=${payload?.error?.code || 'none'} reason="${rawDesc}"`
+    );
     const message = isAuthError
       ? 'Razorpay authentication failed. Verify that RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Settings > Secrets belong to the same Razorpay account and mode (Test/Live), with no extra quotes or spaces. You can also place this order using Cash on Delivery.'
       : rawDesc;
@@ -518,6 +530,59 @@ export async function createRazorpayOrderApi(params: {
     currency: String(payload.currency || 'INR'),
     status: String(payload.status || 'created'),
   };
+}
+
+export interface RazorpayOrderEntity {
+  id: string;
+  amount: number;
+  currency: string;
+  status: string;
+  receipt?: string;
+  notes?: Record<string, string>;
+}
+
+export async function fetchRazorpayOrderApi(
+  razorpayOrderId: string
+): Promise<RazorpayOrderEntity> {
+  const { keyId, keySecret, configured } = getRazorpayCredentials();
+  if (!configured) {
+    throw Object.assign(
+      new Error('Razorpay credentials are not configured on the server.'),
+      { status: 503 }
+    );
+  }
+
+  const res = await fetch(
+    `${RAZORPAY_API_BASE}/orders/${encodeURIComponent(razorpayOrderId)}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: getAuthHeader(keyId, keySecret),
+      },
+      signal: AbortSignal.timeout(12000),
+    }
+  );
+
+  const payload = (await res.json().catch(() => ({}))) as RazorpayOrderEntity & {
+    error?: { description?: string; code?: string };
+  };
+
+  if (!res.ok || !payload?.id) {
+    const isAuthError = res.status === 401;
+    throw Object.assign(
+      new Error(
+        isAuthError
+          ? 'Razorpay authentication failed while checking order. Please check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Settings > Secrets.'
+          : payload?.error?.description || 'Unable to fetch order from Razorpay.'
+      ),
+      {
+        status: isAuthError ? 502 : res.status === 404 || res.status === 400 ? 404 : 502,
+        code: isAuthError ? 'RAZORPAY_AUTH_FAILED' : 'RAZORPAY_ORDER_FETCH_FAILED',
+      }
+    );
+  }
+
+  return payload;
 }
 
 export interface RazorpayPaymentEntity {

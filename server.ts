@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,7 @@ import {
   createRazorpayOrderApi,
   extractPaymentDetail,
   fetchPaymentsForRazorpayOrderApi,
+  fetchRazorpayOrderApi,
   fetchRazorpayPaymentApi,
   generateInternalOrderId,
   getMethodLabel,
@@ -35,6 +37,8 @@ import {
   runReviewAnalyzer,
   runDescriptionGenerator,
   computeSmartRecommendations,
+  runImageProductSearch,
+  runAdminBusinessInsights,
 } from './server/gemini.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -59,6 +63,13 @@ if (process.env.APP_URL) {
 allowedOrigins.add(`http://localhost:${PORT}`);
 allowedOrigins.add(`http://127.0.0.1:${PORT}`);
 app.use('/api', (req, res, next) => {
+  const reqIdHeader = String(req.headers['x-request-id'] || '').trim();
+  const requestId = /^[a-zA-Z0-9_-]{6,64}$/.test(reqIdHeader)
+    ? reqIdHeader
+    : crypto.randomUUID();
+  res.setHeader('X-Request-Id', requestId);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+
   const origin = req.headers.origin;
   if (origin) {
     const requestHostOrigin = `${req.protocol}://${req.get('host')}`;
@@ -216,7 +227,7 @@ app.post(
   }
 );
 
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '6mb' }));
 
 const aiRateLimiter = createRateLimiter({
   windowMs: 60_000,
@@ -241,6 +252,23 @@ const stockAdjustmentsSchema = z
   .optional()
   .default({});
 
+const conversationContextSchema = z
+  .object({
+    lastShownProductIds: z.array(z.string().max(64)).max(12).optional(),
+    selectedComparisonIds: z.array(z.string().max(64)).max(4).optional(),
+    lastCategory: z.string().max(80).nullable().optional(),
+    lastBrand: z.string().max(80).nullable().optional(),
+    lastMaxPriceInr: z.number().min(0).max(10_000_000).nullable().optional(),
+    lastMinPriceInr: z.number().min(0).max(10_000_000).nullable().optional(),
+    lastMinRating: z.number().min(1).max(5).nullable().optional(),
+    lastQuery: z.string().max(200).nullable().optional(),
+    lastSort: z.enum(['default', 'price-asc', 'price-desc', 'rating-desc']).optional(),
+    lastOffset: z.number().int().min(0).max(500).optional(),
+    language: z.enum(['en', 'ta', 'hi']).optional(),
+  })
+  .optional()
+  .default({});
+
 const chatSchema = z.object({
   message: z.string().trim().min(1, 'Please enter a message.').max(600),
   history: z
@@ -253,8 +281,48 @@ const chatSchema = z.object({
     .max(12)
     .optional()
     .default([]),
+  conversationContext: conversationContextSchema,
   customProducts: extraProductsSchema,
   stockAdjustments: stockAdjustmentsSchema,
+});
+
+const imageSearchSchema = z.object({
+  imageBase64: z.string().min(20, 'Image data is required.').max(5_800_000),
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  userHint: z.string().max(200).optional().default(''),
+  customProducts: extraProductsSchema,
+  stockAdjustments: stockAdjustmentsSchema,
+});
+
+const adminInsightsSchema = z.object({
+  stats: z.object({
+    totalOrders: z.number().int().min(0),
+    totalRevenueInr: z.number().min(0),
+    pendingOrders: z.number().int().min(0),
+    cancelledOrders: z.number().int().min(0),
+    totalProducts: z.number().int().min(0),
+    outOfStockCount: z.number().int().min(0),
+  }),
+  lowStockProducts: z
+    .array(
+      z.object({
+        id: z.string().max(64),
+        title: z.string().max(160),
+        stockCount: z.number().int().min(0),
+      })
+    )
+    .max(20)
+    .default([]),
+  topCategories: z
+    .array(
+      z.object({
+        category: z.string().max(80),
+        count: z.number().int().min(0),
+        avgPriceInr: z.number().min(0),
+      })
+    )
+    .max(15)
+    .default([]),
 });
 
 const smartSearchSchema = z.object({
@@ -401,6 +469,25 @@ app.get('/api/products/search', async (req, res) => {
   }
 });
 
+// Live Product Details API
+app.get('/api/products/:id', async (req, res) => {
+  const id = String(req.params.id || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
+    return res.status(400).json({ error: 'Invalid product ID.' });
+  }
+  try {
+    const products = await mergeCatalogProducts([], {});
+    const found = products.find((p) => String(p.id) === id);
+    if (!found) {
+      return res.status(404).json({ error: 'Product not found.' });
+    }
+    return res.json({ product: found });
+  } catch (err) {
+    console.error('[Product] /api/products/:id error:', (err as { message?: string })?.message || err);
+    return res.status(500).json({ error: 'Unable to load product details right now.' });
+  }
+});
+
 // A. AI Shopping Assistant
 app.post('/api/ai/chat', aiRateLimiter, async (req, res) => {
   const startedAt = Date.now();
@@ -425,6 +512,7 @@ app.post('/api/ai/chat', aiRateLimiter, async (req, res) => {
       message: parsed.data.message,
       history: parsed.data.history,
       products,
+      conversationContext: parsed.data.conversationContext,
     });
     console.log(
       `[JR] /api/ai/chat mode=${result.assistantMode} matchType=${result.matchType} results=${result.recommendedProducts.length} elapsedMs=${Date.now() - startedAt}`
@@ -439,6 +527,58 @@ app.post('/api/ai/chat', aiRateLimiter, async (req, res) => {
     return res.status(status).json({ error: message });
   }
 });
+
+// A2. Visual Image Product Search (strict MIME + size validated, never stored)
+app.post('/api/ai/image-search', aiRateLimiter, async (req, res) => {
+  const parsed = imageSearchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Please upload a valid JPEG, PNG, or WebP image.',
+    });
+  }
+
+  try {
+    const products = await mergeCatalogProducts(
+      parsed.data.customProducts,
+      parsed.data.stockAdjustments
+    );
+    if (products.length === 0) {
+      return res.status(503).json({ error: 'Product catalog is temporarily unavailable.' });
+    }
+    const result = await runImageProductSearch({
+      imageBase64: parsed.data.imageBase64,
+      mimeType: parsed.data.mimeType,
+      userHint: parsed.data.userHint,
+      products,
+    });
+    return res.json(result);
+  } catch (err) {
+    const { status, message } = formatErrorStatusAndMessage(err);
+    return res.status(status).json({ error: message });
+  }
+});
+
+// A3. Admin AI Business Insights (Protected Admin Route)
+app.post(
+  '/api/ai/admin-insights',
+  adminAiRateLimiter,
+  verifyAdminToken,
+  async (req, res) => {
+    const parsed = adminInsightsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid business metrics payload.',
+      });
+    }
+    try {
+      const result = await runAdminBusinessInsights(parsed.data);
+      return res.json(result);
+    } catch (err) {
+      const { status, message } = formatErrorStatusAndMessage(err);
+      return res.status(status).json({ error: message });
+    }
+  }
+);
 
 // B. Smart Product Recommendations
 app.post('/api/recommendations', async (req, res) => {
@@ -652,64 +792,84 @@ app.post(
             });
           }
 
-          // Re-check live Razorpay status before issuing a checkout session
-          const priorPayments = await fetchPaymentsForRazorpayOrderApi(
-            existingRecord.razorpayOrderId
-          );
-          const captured = priorPayments.find(
-            (p) =>
-              (p.status === 'captured' || p.status === 'authorized') &&
-              p.amount === existingRecord.amountPaise
-          );
-          if (captured) {
-            existingRecord.paymentStatus = 'SUCCESS';
-            existingRecord.orderStatus = 'Confirmed';
-            existingRecord.razorpayPaymentId = captured.id;
-            existingRecord.actualMethod = captured.method || existingRecord.actualMethod;
-            existingRecord.paymentMethodLabel = getMethodLabel(
-              existingRecord.preferredMethod,
-              captured.method,
-              extractPaymentDetail(captured)
-            );
-            existingRecord.transactionDate = new Date().toISOString();
-            existingRecord.verifiedAt = new Date().toISOString();
-            existingRecord.updatedAt = new Date().toISOString();
-            savePaymentRecord(existingRecord);
-            await syncOrderToFirestoreBestEffort(existingRecord);
-            return res.status(409).json({
-              error: 'Payment for this order was already completed.',
-              alreadyPaid: true,
-              order: toPublicPaymentStatus(existingRecord),
-            });
+          // Verify the previous Razorpay order still exists under the ACTIVE credentials
+          // (never reuse an order created with old/rotated Razorpay keys).
+          let reusableOrder = false;
+          try {
+            const liveOrder = await fetchRazorpayOrderApi(existingRecord.razorpayOrderId);
+            reusableOrder =
+              liveOrder.id === existingRecord.razorpayOrderId &&
+              Number(liveOrder.amount) === existingRecord.amountPaise &&
+              String(liveOrder.currency || 'INR').toUpperCase() === existingRecord.currency &&
+              (!liveOrder.notes?.userId || liveOrder.notes.userId === uid);
+          } catch (orderErr) {
+            const oe = orderErr as { code?: string };
+            if (oe?.code === 'RAZORPAY_AUTH_FAILED') {
+              throw orderErr;
+            }
+            reusableOrder = false;
           }
 
-          // Update preference and reuse the exact same Razorpay order ID (no duplicate order)
-          existingRecord.preferredMethod = preferredMethod;
-          existingRecord.paymentMethodLabel = getMethodLabel(preferredMethod);
-          existingRecord.paymentStatus = 'PENDING';
-          existingRecord.failureReason = undefined;
-          existingRecord.updatedAt = new Date().toISOString();
-          savePaymentRecord(existingRecord);
+          if (reusableOrder) {
+            // Re-check live Razorpay status before issuing a checkout session
+            const priorPayments = await fetchPaymentsForRazorpayOrderApi(
+              existingRecord.razorpayOrderId
+            );
+            const captured = priorPayments.find(
+              (p) =>
+                (p.status === 'captured' || p.status === 'authorized') &&
+                p.amount === existingRecord.amountPaise
+            );
+            if (captured) {
+              existingRecord.paymentStatus = 'SUCCESS';
+              existingRecord.orderStatus = 'Confirmed';
+              existingRecord.razorpayPaymentId = captured.id;
+              existingRecord.actualMethod = captured.method || existingRecord.actualMethod;
+              existingRecord.paymentMethodLabel = getMethodLabel(
+                existingRecord.preferredMethod,
+                captured.method,
+                extractPaymentDetail(captured)
+              );
+              existingRecord.transactionDate = new Date().toISOString();
+              existingRecord.verifiedAt = new Date().toISOString();
+              existingRecord.updatedAt = new Date().toISOString();
+              savePaymentRecord(existingRecord);
+              await syncOrderToFirestoreBestEffort(existingRecord);
+              return res.status(409).json({
+                error: 'Payment for this order was already completed.',
+                alreadyPaid: true,
+                order: toPublicPaymentStatus(existingRecord),
+              });
+            }
 
-          return res.json({
-            keyId: creds.keyId,
-            mode: creds.mode,
-            internalOrderId: existingRecord.internalOrderId,
-            razorpayOrderId: existingRecord.razorpayOrderId,
-            amountPaise: existingRecord.amountPaise,
-            amountInr: existingRecord.finalTotalInr,
-            currency: existingRecord.currency,
-            preferredMethod: existingRecord.preferredMethod,
-            paymentMethodLabel: existingRecord.paymentMethodLabel,
-            subtotalInr: existingRecord.subtotalInr,
-            deliveryChargeInr: existingRecord.deliveryChargeInr,
-            discountInr: existingRecord.discountInr,
-            finalTotalInr: existingRecord.finalTotalInr,
-            totalItems: existingRecord.totalItems,
-            items: existingRecord.items,
-            customer: existingRecord.customer,
-            reusedOrder: true,
-          });
+            // Update preference and reuse the exact same Razorpay order ID (no duplicate order)
+            existingRecord.preferredMethod = preferredMethod;
+            existingRecord.paymentMethodLabel = getMethodLabel(preferredMethod);
+            existingRecord.paymentStatus = 'PENDING';
+            existingRecord.failureReason = undefined;
+            existingRecord.updatedAt = new Date().toISOString();
+            savePaymentRecord(existingRecord);
+
+            return res.json({
+              keyId: creds.keyId,
+              mode: creds.mode,
+              internalOrderId: existingRecord.internalOrderId,
+              razorpayOrderId: existingRecord.razorpayOrderId,
+              amountPaise: existingRecord.amountPaise,
+              amountInr: existingRecord.finalTotalInr,
+              currency: existingRecord.currency,
+              preferredMethod: existingRecord.preferredMethod,
+              paymentMethodLabel: existingRecord.paymentMethodLabel,
+              subtotalInr: existingRecord.subtotalInr,
+              deliveryChargeInr: existingRecord.deliveryChargeInr,
+              discountInr: existingRecord.discountInr,
+              finalTotalInr: existingRecord.finalTotalInr,
+              totalItems: existingRecord.totalItems,
+              items: existingRecord.items,
+              customer: existingRecord.customer,
+              reusedOrder: true,
+            });
+          }
         }
       }
 

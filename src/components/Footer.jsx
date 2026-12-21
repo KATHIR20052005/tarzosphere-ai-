@@ -37,15 +37,15 @@ export default function Footer() {
 
         <div className="footer-grid" style={{ paddingTop: '32px' }}>
           <div>
-            <Link to="/" className="footer-brand-name">
-              <span className="brand-logo" aria-hidden="true">
-                <img
-                  src="/assets/aistudio/image_90cbec90.png"
-                  alt=""
-                  className="brand-logo-img"
-                />
-              </span>
-              <span>TARZOSPHERE AI</span>
+            <Link to="/" className="footer-brand-name" aria-label="TARZOSPHERE AI STORE Home">
+              <img
+                src="/assets/aistudio/image_61873b75.png"
+                alt="TARZOSPHERE AI STORE"
+                className="brand-logo-official footer-logo-official"
+                width="158"
+                height="53"
+                loading="lazy"
+              />
             </Link>
             <p className="footer-brand-desc">
               Shop Smarter. Discover Better. Your trusted online store for electronics, fashion,
@@ -111,7 +111,7 @@ export default function Footer() {
           </div>
 
           <div>
-            <h3 className="footer-col-title">Customer Care</h3>
+            <h3 className="footer-col-title">Customer Care &amp; Policies</h3>
             <ul className="footer-links">
               <li>
                 <Link to="/about">About TarzoSphere</Link>
@@ -121,6 +121,21 @@ export default function Footer() {
               </li>
               <li>
                 <Link to="/track-order">Track Your Shipment</Link>
+              </li>
+              <li>
+                <Link to="/shipping-policy">Shipping Policy</Link>
+              </li>
+              <li>
+                <Link to="/refund-policy">Refund Policy</Link>
+              </li>
+              <li>
+                <Link to="/returns">Cancellation &amp; Returns</Link>
+              </li>
+              <li>
+                <Link to="/privacy-policy">Privacy Policy</Link>
+              </li>
+              <li>
+                <Link to="/terms-and-conditions">Terms &amp; Conditions</Link>
               </li>
               <li>
                 <a href="mailto:support@tarzosphere.example">support@tarzosphere.example</a>

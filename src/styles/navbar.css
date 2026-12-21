@@ -29,35 +29,54 @@
 .brand-link {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  font-family: var(--font-display);
-  font-size: 19px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
   color: #FFFFFF;
   white-space: nowrap;
   flex-shrink: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  line-height: 0;
 }
 
-.brand-text-stack {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.05;
+.brand-logo-anchor {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+  flex-shrink: 0;
+  text-decoration: none;
 }
 
-.brand-wordmark {
-  font-size: 17px;
-  font-weight: 800;
-  color: #FFFFFF;
-  letter-spacing: -0.015em;
+.brand-logo-on-light {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #2874F0 0%, #1d5bc4 100%);
+  box-shadow: 0 2px 8px rgba(40, 116, 240, 0.22);
 }
 
-.brand-tagline {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--brand-yellow);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.brand-logo-official {
+  width: 145px;
+  height: auto;
+  max-height: 50px;
+  object-fit: contain;
+  display: block;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  flex-shrink: 0;
+}
+
+.brand-logo-official.on-light {
+  width: 132px;
+  max-height: 44px;
+}
+
+.footer-logo-official {
+  width: 158px;
+  max-height: 54px;
 }
 
 .brand-logo {
@@ -70,24 +89,20 @@
   border-radius: 8px;
   overflow: hidden;
   flex-shrink: 0;
-  background-color: #0d1629;
-  border: 1.5px solid rgba(255, 229, 0, 0.72);
+  background-color: #2874F0;
 }
 
 .brand-logo-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: 50% 50%;
-  transform: scale(1.22);
-  transform-origin: 50% 50%;
+  object-fit: contain;
   display: block;
 }
 
 /* Center White Search Bar */
 .header-search-wrap {
-  flex: 1 1 520px;
-  max-width: 600px;
+  flex: 1 1 560px;
+  max-width: 760px;
   min-width: 180px;
 }
 
@@ -187,6 +202,104 @@
 }
 
 .search-submit-btn:hover {
+  background-color: var(--brand-blue-soft);
+}
+
+.search-suggestions-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 980;
+  background-color: #FFFFFF;
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-hover);
+  overflow: hidden;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.search-suggestion-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: none;
+  border-bottom: 1px solid #F0F0F0;
+  background-color: #FFFFFF;
+  color: var(--text-primary);
+  text-align: left;
+  transition: background-color var(--transition-fast);
+}
+
+.search-suggestion-item:last-child {
+  border-bottom: none;
+}
+
+.search-suggestion-item:hover,
+.search-suggestion-item.active {
+  background-color: var(--brand-blue-soft);
+}
+
+.search-suggestion-thumb {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  border: 1px solid #EEEEEE;
+  background-color: #FFFFFF;
+  flex-shrink: 0;
+  padding: 2px;
+}
+
+.search-suggestion-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.search-suggestion-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-suggestion-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.search-suggestion-price {
+  font-weight: 700;
+  color: var(--brand-blue);
+}
+
+.search-suggestion-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: none;
+  background-color: var(--bg-subtle);
+  color: var(--brand-blue);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.search-suggestion-footer:hover {
   background-color: var(--brand-blue-soft);
 }
 
