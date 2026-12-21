@@ -1,7 +1,10 @@
 import { auth } from '../firebase/config';
 import { fetchStockAdjustments } from './stockService';
+import { runLocalJrAssistant, runLocalSmartSearch } from './jrCatalogEngine';
 
-const RETRYABLE_STATUSES = new Set([408, 502, 503, 504]);
+const RETRYABLE_STATUSES = new Set([404, 405, 408, 429, 500, 502, 503, 504]);
+// Remember when running on static hosting (e.g., Netlify) without /api/* backend so future messages are instant
+let backendApiUnavailable = false;
 
 function friendlyHttpError(status, serverMessage) {
   if (serverMessage && typeof serverMessage === 'string' && !/^request failed/i.test(serverMessage)) {
@@ -19,61 +22,43 @@ function friendlyHttpError(status, serverMessage) {
   return serverMessage || 'Something went wrong while searching products. Please try again.';
 }
 
-async function fetchWithTimeoutAndRetry(
-  url,
-  options = {},
-  { timeoutMs = 20000, retries = 1, retryDelayMs = 700 } = {}
-) {
-  let lastError;
+async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 10000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      ...options,
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
 
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      const response = await fetch(url, {
-        ...options,
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-
-      if (RETRYABLE_STATUSES.has(response.status) && attempt < retries) {
-        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
-        continue;
-      }
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const err = new Error(friendlyHttpError(response.status, data?.error));
-        err.status = response.status;
-        throw err;
-      }
-      return data;
-    } catch (err) {
-      clearTimeout(timer);
-      const isAbort = err?.name === 'AbortError';
-      const isNetworkError =
-        err instanceof TypeError || /failed to fetch|network/i.test(String(err?.message || ''));
-
-      lastError = isAbort
-        ? new Error('The request took too long to respond. Please tap Retry.')
-        : isNetworkError
-          ? new Error('Connection interrupted while contacting JR. Please tap Retry.')
-          : err;
-
-      const shouldRetry = (isAbort || isNetworkError) && attempt < retries;
-      if (shouldRetry) {
-        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
-        continue;
-      }
-      throw lastError;
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      // Static hosts like Netlify rewrite unknown /api/* paths to index.html (200 text/html)
+      const err = new Error('BACKEND_UNAVAILABLE');
+      err.isStaticHost = true;
+      err.status = response.status;
+      throw err;
     }
-  }
 
-  throw lastError || new Error('Unable to reach JR right now. Please try again.');
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const err = new Error(friendlyHttpError(response.status, data?.error));
+      err.status = response.status;
+      throw err;
+    }
+    return data;
+  } catch (err) {
+    clearTimeout(timer);
+    throw err;
+  }
 }
 
 async function parseJsonResponse(response) {
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error('This service is temporarily unavailable.');
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(friendlyHttpError(response.status, data?.error));
@@ -82,7 +67,7 @@ async function parseJsonResponse(response) {
 }
 
 /**
- * Search the live product catalog directly via GET /api/products/search.
+ * Search the live product catalog directly (falls back to client-side engine on Netlify/static hosting).
  */
 export async function searchProductsApi(params = {}) {
   const qs = new URLSearchParams();
@@ -96,52 +81,83 @@ export async function searchProductsApi(params = {}) {
   if (params.sort) qs.set('sort', String(params.sort));
   if (params.limit != null) qs.set('limit', String(params.limit));
 
-  return fetchWithTimeoutAndRetry(
-    `/api/products/search?${qs.toString()}`,
-    { method: 'GET' },
-    { timeoutMs: 12000, retries: 1 }
-  );
+  if (!backendApiUnavailable) {
+    try {
+      return await fetchJsonWithTimeout(`/api/products/search?${qs.toString()}`, { method: 'GET' }, 8000);
+    } catch (err) {
+      if (err?.isStaticHost || err?.status === 404 || err?.status === 405) {
+        backendApiUnavailable = true;
+      }
+    }
+  }
+  const local = await runLocalSmartSearch({ query: params.q || params.category || '' });
+  return local;
 }
 
 /**
- * Send a conversational shopping question to the grounded server-side JR assistant.
+ * Send a conversational shopping question to JR.
+ * Uses the server Gemini endpoint when available, and seamlessly falls back to the
+ * browser live-catalog JR engine on static hosts (Netlify), 404/HTML, 502/503/504, timeout, or offline blips.
  */
 export async function sendAiChatMessage({ message, history = [], customProducts = [] }) {
-  const stockAdjustments = await fetchStockAdjustments().catch(() => ({}));
-  return fetchWithTimeoutAndRetry(
-    '/api/ai/chat',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        message,
-        history,
-        customProducts: customProducts.slice(0, 80),
-        stockAdjustments,
-      }),
-    },
-    { timeoutMs: 22000, retries: 1, retryDelayMs: 650 }
-  );
+  if (!backendApiUnavailable) {
+    try {
+      const stockAdjustments = await fetchStockAdjustments().catch(() => ({}));
+      return await fetchJsonWithTimeout(
+        '/api/ai/chat',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message,
+            history,
+            customProducts: customProducts.slice(0, 80),
+            stockAdjustments,
+          }),
+        },
+        12000
+      );
+    } catch (err) {
+      if (err?.isStaticHost || err?.status === 404 || err?.status === 405) {
+        backendApiUnavailable = true;
+      }
+      // Fall through cleanly to the real live-catalog JR engine so customers always get accurate answers
+      console.warn('[JR] Falling back to live catalog engine:', err?.message || err);
+    }
+  }
+
+  return runLocalJrAssistant({ message, history });
 }
 
 /**
  * Execute natural-language AI smart search against the live product catalog.
  */
 export async function runAiSmartSearchRequest({ query, customProducts = [] }) {
-  const stockAdjustments = await fetchStockAdjustments().catch(() => ({}));
-  return fetchWithTimeoutAndRetry(
-    '/api/ai/search',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        query,
-        customProducts: customProducts.slice(0, 80),
-        stockAdjustments,
-      }),
-    },
-    { timeoutMs: 20000, retries: 1, retryDelayMs: 650 }
-  );
+  if (!backendApiUnavailable) {
+    try {
+      const stockAdjustments = await fetchStockAdjustments().catch(() => ({}));
+      return await fetchJsonWithTimeout(
+        '/api/ai/search',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query,
+            customProducts: customProducts.slice(0, 80),
+            stockAdjustments,
+          }),
+        },
+        12000
+      );
+    } catch (err) {
+      if (err?.isStaticHost || err?.status === 404 || err?.status === 405) {
+        backendApiUnavailable = true;
+      }
+      console.warn('[SmartSearch] Falling back to live catalog engine:', err?.message || err);
+    }
+  }
+
+  return runLocalSmartSearch({ query });
 }
 
 /**

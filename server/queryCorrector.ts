@@ -76,6 +76,43 @@ const STOP_WORDS = new Set([
   'two', 'three', 'one', 'first', 'second', 'other', 'else', 'better', 'really', 'very',
   'new', 'old', 'latest', 'color', 'colors', 'size', 'sizes', 'detail', 'details', 'info',
   'hi', 'hello', 'hey', 'who', 'your', 'name', 'help', 'ready', 'ship', 'check', 'there',
+  // Tanglish & conversational fillers
+  'venum', 'vendum', 'veno', 'venu', 'enakku', 'enaku', 'enaka', 'kaattu', 'kattu', 'kaatu',
+  'sollu', 'sollunga', 'evlo', 'evvalavu', 'evalo', 'enna', 'oru', 'konjam', 'kudunga',
+  'thanga', 'paakanum', 'pakanum', 'pakkalam', 'poda', 'bro', 'machan', 'boss', 'sir',
+  'ku', 'la', 'ah', 'nu', 'da', 'di', 'pa', 'laa', 'kku', 'irundhu', 'vara', 'varai',
+  'epdi', 'eppadi', 'crt', 'panni', 'pannu', 'tha', 'thaa', 'kidaikuma', 'kidaikkuma',
+  'chahiye', 'mujhe', 'dikhao', 'batao', 'kitna', 'hai', 'ka', 'ke', 'ki', 'se', 'tak',
+  'rate',
+]);
+
+// Normalize Tamil Unicode product & budget words to searchable English terms
+const TAMIL_TERM_MAP: Array<[RegExp, string]> = [
+  [/மொபைல்\w*|செல்போன்\w*|போன்\w*/g, ' mobile '],
+  [/லேப்டாப்\w*|மடிக்கணினி\w*/g, ' laptop '],
+  [/டேப்லெட்\w*/g, ' tablet '],
+  [/ஹெட்போன்\w*|இயர்போன்\w*|இயர்பட்\w*/g, ' headphones '],
+  [/வாட்ச்\w*|கடிகாரம்\w*/g, ' watch '],
+  [/ஷூ\w*|காலணி\w*/g, ' shoes '],
+  [/சட்டை\w*|ஷர்ட்\w*/g, ' shirt '],
+  [/டிரஸ்\w*|உடை\w*/g, ' dress '],
+  [/பேக்\w*|பை\b/g, ' bag '],
+  [/கண்ணாடி\w*/g, ' sunglasses '],
+  [/பெர்ஃப்யூம்\w*|வாசனை\w*/g, ' perfume '],
+  [/எலுமிச்சை\w*/g, ' lemon '],
+  [/கிரோசரி\w*|மளிகை\w*/g, ' groceries '],
+  [/பர்னிச்சர்\w*|நாற்காலி\w*|மேசை\w*/g, ' furniture '],
+  [/கீழ்|உள்ள|குள்ள/g, ' under '],
+  [/மேல்|மேல/g, ' above '],
+  [/விலை|ரேட்/g, ' price '],
+  [/கம்மி|குறைந்த/g, ' cheap '],
+  [/நல்ல|சிறந்த/g, ' best '],
+];
+
+const TANGLISH_SUPPRESSED_CORRECTIONS = new Set([
+  'kulla', 'kula', 'ulla', 'ulley', 'mela', 'melae', 'kammi', 'kami', 'kuraivu',
+  'sasti', 'sasta', 'nalla', 'nallathu', 'semma', 'irukka', 'iruka', 'irukkura',
+  'irukura', 'iruku', 'irukku',
 ]);
 
 // Common spelling fixes for shopping intent / query structure words
@@ -84,6 +121,7 @@ const COMMON_INTENT_FIXES: Record<string, string> = {
   undar: 'under',
   uder: 'under',
   unfer: 'under',
+  underr: 'under',
   belw: 'below',
   belwo: 'below',
   blw: 'below',
@@ -91,12 +129,27 @@ const COMMON_INTENT_FIXES: Record<string, string> = {
   betwn: 'between',
   abve: 'above',
   abv: 'above',
+  kulla: 'under',
+  kula: 'under',
+  ulla: 'under',
+  ulley: 'under',
+  mela: 'above',
+  melae: 'above',
+  kammi: 'cheap',
+  kami: 'cheap',
+  kuraivu: 'cheap',
+  sasti: 'cheap',
+  sasta: 'cheap',
   cheep: 'cheap',
   chep: 'cheap',
   chepest: 'cheapest',
   cheepest: 'cheapest',
   afordable: 'affordable',
   afforable: 'affordable',
+  nalla: 'best',
+  nallathu: 'best',
+  semma: 'best',
+  super: 'best',
   bst: 'best',
   bset: 'best',
   sugest: 'suggest',
@@ -104,6 +157,12 @@ const COMMON_INTENT_FIXES: Record<string, string> = {
   reccomend: 'recommend',
   availble: 'available',
   avalable: 'available',
+  irukka: 'available',
+  iruka: 'available',
+  irukkura: 'available',
+  irukura: 'available',
+  iruku: 'available',
+  irukku: 'available',
   stok: 'stock',
   pric: 'price',
   prise: 'price',
@@ -117,51 +176,76 @@ const COMMON_INTENT_FIXES: Record<string, string> = {
   gif: 'gift',
   phn: 'phone',
   phns: 'phones',
+  fone: 'phone',
+  fones: 'phones',
   mob: 'mobile',
   mobs: 'mobiles',
-  lap: 'laptop',
-  lappy: 'laptop',
-  perfme: 'perfume',
-  perfum: 'perfume',
-  fragnce: 'fragrance',
-  fragrence: 'fragrance',
-  shose: 'shoes',
-  shooes: 'shoes',
-  watc: 'watch',
-  wtach: 'watch',
-  samsng: 'samsung',
-  samung: 'samsung',
-  iphne: 'iphone',
-  iphnoe: 'iphone',
-  laptp: 'laptop',
-  laptpo: 'laptop',
-  laptps: 'laptops',
+  mobl: 'mobile',
+  moble: 'mobile',
+  mobil: 'mobile',
   moblie: 'mobile',
   moblies: 'mobiles',
   smartphn: 'smartphone',
   smartphns: 'smartphones',
+  smartfone: 'smartphone',
+  lap: 'laptop',
+  lappy: 'laptop',
+  laptp: 'laptop',
+  laptpo: 'laptop',
+  laptps: 'laptops',
+  labtop: 'laptop',
+  labtops: 'laptops',
+  tablt: 'tablet',
+  perfme: 'perfume',
+  perfum: 'perfume',
+  perfm: 'perfume',
+  fragnce: 'fragrance',
+  fragrence: 'fragrance',
+  shose: 'shoes',
+  shooes: 'shoes',
+  sho: 'shoe',
+  watc: 'watch',
+  wtach: 'watch',
+  samsng: 'samsung',
+  samung: 'samsung',
+  samsug: 'samsung',
+  iphne: 'iphone',
+  iphnoe: 'iphone',
+  iphn: 'iphone',
+  aple: 'apple',
   headphn: 'headphones',
   headphne: 'headphones',
   headphns: 'headphones',
+  hedphn: 'headphones',
+  hedphone: 'headphones',
   headset: 'headphones',
   earphn: 'earphones',
   earbud: 'earbuds',
+  earbd: 'earbuds',
   lemn: 'lemon',
   lmon: 'lemon',
   grocry: 'groceries',
   grocries: 'groceries',
+  sunglasss: 'sunglasses',
+  goggle: 'sunglasses',
+  furnitr: 'furniture',
+  chait: 'chair',
+  jewlry: 'jewellery',
+  jwel: 'jewellery',
+  jwellery: 'jewellery',
 };
 
 // Domain synonyms mapped to exact DummyJSON category slugs
 const CATEGORY_SYNONYMS: Record<string, string[]> = {
   smartphones: [
     'smartphone', 'smartphones', 'mobile', 'mobiles', 'mob', 'phone', 'phones',
-    'phn', 'cellphone', 'cell', 'handset', 'android', 'iphone', '5g',
+    'phn', 'cellphone', 'cell', 'handset', 'android', 'iphone', '5g', 'oppo', 'vivo',
+    'realme', 'samsung',
   ],
   'mobile-accessories': [
     'accessory', 'accessories', 'earphone', 'earphones', 'earbud', 'earbuds',
     'airpod', 'airpods', 'headphone', 'headphones', 'headset', 'charger', 'cable',
-    'powerbank', 'selfie', 'beats', 'speaker', 'speakers', 'watchband',
+    'powerbank', 'selfie', 'beats', 'speaker', 'speakers', 'watchband', 'audio',
   ],
   laptops: ['laptop', 'laptops', 'lappy', 'notebook', 'macbook', 'ultrabook', 'pc', 'chromebook'],
   tablets: ['tablet', 'tablets', 'ipad', 'tab'],
@@ -194,7 +278,7 @@ const CATEGORY_SYNONYMS: Record<string, string[]> = {
     'lemon', 'lemons', 'kiwi', 'strawberry', 'coffee', 'tea', 'honey', 'milk',
     'egg', 'eggs', 'meat', 'fish', 'rice', 'juice', 'drink', 'cooking', 'oil',
     'vegetable', 'vegetables', 'cucumber', 'onion', 'potato', 'tomato', 'pepper',
-    'chocolate', 'icecream', 'protein',
+    'chocolate', 'icecream', 'protein', 'water',
   ],
   'mens-shirts': ['shirt', 'shirts', 'tshirt', 'tshirts', 'tee', 'polo', 'topwear'],
   'mens-shoes': ['shoe', 'shoes', 'sneaker', 'sneakers', 'boot', 'boots', 'footwear', 'trainer'],
@@ -220,7 +304,15 @@ const CATEGORY_SYNONYMS: Record<string, string[]> = {
 // Direct product-word hints for tighter exact matching
 const DIRECT_AUDIO_KEYWORDS = new Set([
   'headphone', 'headphones', 'headset', 'earphone', 'earphones', 'earbud', 'earbuds',
-  'airpod', 'airpods', 'beats', 'speaker', 'speakers',
+  'airpod', 'airpods', 'beats', 'speaker', 'speakers', 'audio',
+]);
+
+// Words representing a specific product name inside a broad category (e.g. "lemon", "kiwi")
+const SPECIFIC_ITEM_HINTS = new Set([
+  'lemon', 'lemons', 'kiwi', 'apple', 'honey', 'coffee', 'milk', 'egg', 'eggs',
+  'rice', 'juice', 'water', 'oil', 'onion', 'potato', 'tomato', 'cucumber',
+  'strawberry', 'chicken', 'beef', 'fish', 'protein', 'icecream', 'chocolate',
+  'lipstick', 'mascara', 'eyeshadow', 'iphone', 'macbook', 'rolex', 'ipad', 'airpods',
 ]);
 
 const ALL_DOMAIN_WORDS: Set<string> = new Set([
@@ -228,6 +320,21 @@ const ALL_DOMAIN_WORDS: Set<string> = new Set([
   ...Object.values(COMMON_INTENT_FIXES),
   ...Object.values(CATEGORY_SYNONYMS).flat(),
 ]);
+
+function normalizeInputText(raw: string): string {
+  let text = String(raw || '').trim();
+  for (const [rx, replacement] of TAMIL_TERM_MAP) {
+    text = text.replace(rx, replacement);
+  }
+  // Insert space between joined budget words (including typos) and numbers: "under20000" -> "under 20000", "undr20k" -> "undr 20k"
+  text = text.replace(
+    /\b(under|undr|undar|uder|unfer|underr|below|belw|belwo|blw|within|upto|max|budget|above|abve|abv|over|min|rs|inr)(\d)/gi,
+    '$1 $2'
+  );
+  // Handle "20000rs" / "20krs"
+  text = text.replace(/(\d)(rs\.?|inr)\b/gi, '$1 $2');
+  return text.replace(/\s+/g, ' ').trim();
+}
 
 function levenshtein(a: string, b: string): number {
   const m = a.length;
@@ -277,7 +384,7 @@ function parseIndianNumber(raw: string, suffix?: string): number {
   const base = Number(cleaned);
   if (!Number.isFinite(base) || base <= 0) return 0;
   const s = (suffix || '').toLowerCase();
-  if (s === 'k') return Math.round(base * 1000);
+  if (s === 'k' || s === 'thousand') return Math.round(base * 1000);
   if (s === 'l' || s === 'lac' || s === 'lakh' || s === 'lakhs') return Math.round(base * 100000);
   return Math.round(base);
 }
@@ -321,7 +428,7 @@ function extractBudget(text: string): { minPriceInr: number | null; maxPriceInr:
     .replace(/₹|rs\.?|inr/g, ' ');
 
   const rangeMatch = cleanedForBudget.match(
-    /(?:between|from)\s+(\d[\d,]*(?:\.\d+)?)\s*(k|l|lac|lakhs?)?\s*(?:and|to|-)\s*(\d[\d,]*(?:\.\d+)?)\s*(k|l|lac|lakhs?)?/i
+    /(?:between|from)\s+(\d[\d,]*(?:\.\d+)?)\s*(k|l|lac|lakhs?|thousand)?\s*(?:and|to|-)\s*(\d[\d,]*(?:\.\d+)?)\s*(k|l|lac|lakhs?|thousand)?/i
   );
   if (rangeMatch) {
     const a = parseIndianNumber(rangeMatch[1], rangeMatch[2]);
@@ -338,19 +445,50 @@ function extractBudget(text: string): { minPriceInr: number | null; maxPriceInr:
   let maxPriceInr: number | null = null;
 
   const maxMatch = cleanedForBudget.match(
-    /(?:under|below|less\s+than|within|upto|up\s+to|max|maximum|budget|<=?)\s+(\d[\d,]*(?:\.\d+)?)\s*(k|l|lac|lakhs?)?\b/i
+    /(?:under|below|less\s+than|within|upto|up\s+to|max|maximum|budget|<=?)\s*(\d[\d,]*(?:\.\d+)?)\s*(k|l|lac|lakhs?|thousand)?\b/i
   );
   if (maxMatch) {
     const val = parseIndianNumber(maxMatch[1], maxMatch[2]);
     if (val > 0) maxPriceInr = val;
   }
 
+  // Tanglish postfix max: "20000 kulla" / "15k ulla" / "20000 ku ulla" / "20000 under"
+  if (maxPriceInr === null) {
+    const postfixMax = cleanedForBudget.match(
+      /(\d[\d,]*(?:\.\d+)?)\s*(k|l|lac|lakhs?|thousand)?\s*(?:ku\s*)?(?:under|kulla|kula|ulla|ulley|tak|below)/i
+    );
+    if (postfixMax) {
+      const val = parseIndianNumber(postfixMax[1], postfixMax[2]);
+      if (val > 0) maxPriceInr = val;
+    }
+  }
+
   const minMatch = cleanedForBudget.match(
-    /(?:above|over|more\s+than|at\s+least|min|minimum|>=?)\s+(\d[\d,]*(?:\.\d+)?)\s*(k|l|lac|lakhs?)?\b/i
+    /(?:above|over|more\s+than|at\s+least|min|minimum|>=?)\s*(\d[\d,]*(?:\.\d+)?)\s*(k|l|lac|lakhs?|thousand)?\b/i
   );
   if (minMatch) {
     const val = parseIndianNumber(minMatch[1], minMatch[2]);
     if (val > 0) minPriceInr = val;
+  }
+
+  // Tanglish postfix min: "20000 mela" / "20000 above"
+  if (minPriceInr === null) {
+    const postfixMin = cleanedForBudget.match(
+      /(\d[\d,]*(?:\.\d+)?)\s*(k|l|lac|lakhs?|thousand)?\s*(?:ku\s*)?(?:mela|melae|above)/i
+    );
+    if (postfixMin) {
+      const val = parseIndianNumber(postfixMin[1], postfixMin[2]);
+      if (val > 0) minPriceInr = val;
+    }
+  }
+
+  // Bare single budget number (e.g. "20000" or "mobile 20000" or "20k")
+  if (maxPriceInr === null && minPriceInr === null) {
+    const bareMatch = cleanedForBudget.match(/\b(\d{3,7}(?:,\d{2,3})*|\d+(?:\.\d+)?)\s*(k|l|lac|lakhs?)?\b/i);
+    if (bareMatch) {
+      const val = parseIndianNumber(bareMatch[1], bareMatch[2]);
+      if (val >= 50) maxPriceInr = val;
+    }
   }
 
   return { minPriceInr, maxPriceInr };
@@ -489,6 +627,7 @@ function rankAndScoreProducts({
   });
 
   const audioIntent = keywords.some((kw) => DIRECT_AUDIO_KEYWORDS.has(kw));
+  const specificItemKeywords = keywords.filter((kw) => SPECIFIC_ITEM_HINTS.has(kw));
   const hasSpecificConstraint =
     minPriceInr !== null ||
     maxPriceInr !== null ||
@@ -613,6 +752,17 @@ function rankAndScoreProducts({
             return { product: p, score: 0, exactTitleHit: false, keywordHits: 0 };
           }
         }
+        // If user asked for a specific item like "lemon" or "kiwi", prioritize direct title matches
+        if (specificItemKeywords.length > 0) {
+          const pTitleLow = p.title.toLowerCase();
+          const hitsSpecific = specificItemKeywords.some((kw) =>
+            new RegExp(`\\b${escapeRegex(kw.replace(/s$/, ''))}`, 'i').test(pTitleLow)
+          );
+          if (hitsSpecific) {
+            finalScore += 40;
+            s.exactTitleHit = true;
+          }
+        }
         finalScore += p.rating.rate * 0.4 + (p.inStock ? 1.5 : 0);
       }
 
@@ -620,10 +770,16 @@ function rankAndScoreProducts({
     })
     .filter((entry) => entry.score > 0);
 
+  // If user searched for a specific item (e.g. "lemon") and exact title hits exist, return only exact title hits
+  const specificFiltered =
+    specificItemKeywords.length > 0 && scoredExact.some((e) => e.exactTitleHit)
+      ? scoredExact.filter((e) => e.exactTitleHit)
+      : scoredExact;
+
   // If user asked for a specific word like "headphones" and we have genuine audio matches, keep those on top
   const effectiveExact =
-    audioIntent && scoredExact.some((e) => DIRECT_AUDIO_KEYWORDS.has('headphones') && e.keywordHits > 0)
-      ? scoredExact.filter((e) => {
+    audioIntent && specificFiltered.some((e) => DIRECT_AUDIO_KEYWORDS.has('headphones') && e.keywordHits > 0)
+      ? specificFiltered.filter((e) => {
           const blob = `${e.product.title} ${e.product.description}`.toLowerCase();
           return (
             /\b(headphone|headphones|earphone|earphones|earbud|earbuds|airpod|airpods|beats|speaker|audio)\b/i.test(
@@ -631,7 +787,7 @@ function rankAndScoreProducts({
             ) || e.product.category === 'mobile-accessories'
           );
         })
-      : scoredExact;
+      : specificFiltered;
 
   const sortEntries = (list: typeof effectiveExact) => {
     list.sort((a, b) => {
@@ -749,10 +905,11 @@ function detectIsRefinement({
  */
 export function analyzeCatalogQuery(rawQuery: string, products: ServerProduct[]): AnalyzedQuery {
   const originalQuery = String(rawQuery || '').trim();
+  const normalizedRaw = normalizeInputText(originalQuery);
   const vocab = buildCatalogVocabulary(products);
   const vocabSet = new Set(vocab);
 
-  const rawTokens = originalQuery.split(/\s+/).filter(Boolean);
+  const rawTokens = normalizedRaw.split(/\s+/).filter(Boolean);
   const corrections: QueryCorrection[] = [];
   const correctedTokens: string[] = [];
 
@@ -763,7 +920,7 @@ export function analyzeCatalogQuery(rawQuery: string, products: ServerProduct[])
     const suffix = match?.[3] || '';
 
     const { corrected, changed } = correctSingleToken(core, vocab, vocabSet);
-    if (changed) {
+    if (changed && !TANGLISH_SUPPRESSED_CORRECTIONS.has(core.toLowerCase())) {
       corrections.push({ from: core, to: corrected });
     }
     correctedTokens.push(`${prefix}${corrected}${suffix}`);
@@ -773,11 +930,11 @@ export function analyzeCatalogQuery(rawQuery: string, products: ServerProduct[])
   const wasCorrected = corrections.length > 0;
   const normalizedCorrected = correctedQuery.toLowerCase();
 
-  const minRating = extractMinRating(normalizedCorrected) ?? extractMinRating(originalQuery);
+  const minRating = extractMinRating(normalizedCorrected) ?? extractMinRating(normalizedRaw);
   const primaryBudget = extractBudget(normalizedCorrected);
   const fallbackBudget =
     primaryBudget.minPriceInr === null && primaryBudget.maxPriceInr === null
-      ? extractBudget(originalQuery.toLowerCase())
+      ? extractBudget(normalizedRaw.toLowerCase())
       : primaryBudget;
   const { minPriceInr, maxPriceInr } =
     primaryBudget.minPriceInr !== null || primaryBudget.maxPriceInr !== null
@@ -816,7 +973,7 @@ export function analyzeCatalogQuery(rawQuery: string, products: ServerProduct[])
 
   for (const [slug, synonyms] of Object.entries(CATEGORY_SYNONYMS)) {
     if (!availableCategories.has(slug)) continue;
-    if (keywords.some((kw) => synonyms.includes(kw) || slug.split('-').includes(kw))) {
+    if (keywords.some((kw) => synonyms.includes(kw) || slug === kw)) {
       detectedCategorySet.add(slug);
     }
   }
@@ -824,7 +981,7 @@ export function analyzeCatalogQuery(rawQuery: string, products: ServerProduct[])
   const detectedBrands = detectBrandsInText(normalizedCorrected, products);
 
   const isGreeting =
-    /\b(who\s+are\s+you|your\s+name|hi|hello|hey|good\s+(?:morning|afternoon|evening)|help\s+me)\b/.test(
+    /\b(who\s+are\s+you|your\s+name|hi|hello|hey|vanakkam|good\s+(?:morning|afternoon|evening)|help\s+me)\b/.test(
       normalizedCorrected
     ) &&
     detectedCategories.length === 0 &&
